@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\Personnel201FilesController;
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
+use App\Http\Controllers\Admin\AnnouncementController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -99,5 +100,15 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                     Route::put('/employment', [EmployeeProfileController::class, 'updateEmployment'])->name('employment.update');
                     Route::put('/leave', [EmployeeProfileController::class, 'updateLeave'])->name('leave.update');
                 });
+
+            // Routes For Annoucements ==============================================================================
+            Route::apiResource('announcements', AnnouncementController::class)
+                ->only([
+                    'index',
+                    'store',
+                    'show',
+                    'update',
+                    'destroy',
+                ]);
         });
 });
