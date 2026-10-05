@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -22,7 +23,7 @@ use App\Models\EmployeeInformation;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     // Roles
     public const ROLE_ADMIN    = 'admin';
@@ -37,6 +38,13 @@ class User extends Authenticatable
         self::ROLE_PAYROLL,
         self::ROLE_HEAD,
         self::ROLE_EMPLOYEE,
+    ];
+
+    // Roles that HR is allowed to create, view, and edit
+    public const HR_MANAGEABLE_ROLES = [
+        self::ROLE_EMPLOYEE,
+        self::ROLE_HEAD,
+        self::ROLE_PAYROLL,
     ];
 
     // Statuses
@@ -134,6 +142,16 @@ class User extends Authenticatable
     public function scopeRole(Builder $query, string ...$roles): Builder
     {
         return $query->whereIn('user_role', $roles);
+    }
+
+    public function getFullNameAttribute(): string
+    {
+        return implode(' ', array_filter([
+            $this->first_name,
+            $this->middle_name,
+            $this->last_name,
+            $this->suffix,
+        ]));
     }
 
     public function employee_information(){

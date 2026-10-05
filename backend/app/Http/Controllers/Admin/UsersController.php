@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UsersRequest;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,6 +21,9 @@ class UsersController extends Controller
             $this->authorize('viewAny', User::class);
 
             $users = User::query()
+                ->when($request->user()->isHr(), function ($query) {
+                    $query->whereIn('user_role', User::HR_MANAGEABLE_ROLES);
+                })
                 ->when($request->filled('user_role'), function ($query) use ($request) {
                     $query->where('user_role', $request->user_role);
                 })
@@ -102,10 +104,11 @@ class UsersController extends Controller
                 unset($data['password']);
             }
 
-            // Prevent an admin from locking themselves out
-            $newRole = $data['user_role'] ?? $user->user_role;
+            // Keep at least one active admin
+            $newRole   = $data['user_role'] ?? $user->user_role;
             $newStatus = $data['status'] ?? $user->status;
 
+            // An admin cannot demote or deactivate their own account
             if ($request->user()->is($user)
                 && ($newRole !== User::ROLE_ADMIN || $newStatus !== User::STATUS_ACTIVE)) {
                 return response()->json([
@@ -114,10 +117,21 @@ class UsersController extends Controller
                 ], 422);
             }
 
+            if ($user->isAdmin()
+                && ($newRole !== User::ROLE_ADMIN || $newStatus !== User::STATUS_ACTIVE)
+                && $this->isLastActiveAdmin($user)) {
+                return response()->json([
+                    'status' => 0,
+                    'message' => 'This is the last active admin. Keep at least one active admin account.',
+                ], 422);
+            }
+
+            $roleChanged = $newRole !== $user->user_role;
+
             $user->update($data);
 
-            // A deactivated/inactive user must not keep a working token
-            if ($user->status !== User::STATUS_ACTIVE) {
+            // Deactivated users and users whose role changed must log in again
+            if ($user->status !== User::STATUS_ACTIVE || $roleChanged) {
                 $user->tokens()->delete();
             }
 
@@ -133,42 +147,45 @@ class UsersController extends Controller
         }
     }
 
+    /**
+     * DELETE /admin/users/{user}
+     * Archives the account (soft delete). The record and its history are kept.
+     */
     public function destroy(Request $request, User $user): JsonResponse
     {
         try {
-            $this->authorize('delete', $user);
+            $this->authorize('archive', $user);
 
-            if ($request->user()->is($user)) {
+            if ($user->isAdmin() && $this->isLastActiveAdmin($user)) {
                 return response()->json([
                     'status' => 0,
-                    'message' => 'You cannot delete your own account.',
+                    'message' => 'You cannot archive the last active admin.',
                 ], 422);
             }
 
             $name = $user->full_name;
 
             $user->tokens()->delete();
-            $user->delete();
+            $user->delete(); // soft delete
 
             return response()->json([
                 'status' => 1,
-                'message' => $name . ' has been deleted successfully.',
+                'message' => $name . ' has been archived successfully.',
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
-        } catch (QueryException $e) {
-            // SQLSTATE 23000 = foreign key constraint (other records still use this user)
-            if ((string) $e->getCode() === '23000') {
-                return response()->json([
-                    'status' => 0,
-                    'message' => 'Cannot delete this user because they still have related records. Deactivate the account instead.',
-                ], 409);
-            }
-
-            return $this->serverError($e);
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
+    }
+
+    private function isLastActiveAdmin(User $user): bool
+    {
+        return ! User::query()
+            ->where('user_role', User::ROLE_ADMIN)
+            ->where('status', User::STATUS_ACTIVE)
+            ->where('id', '!=', $user->id)
+            ->exists();
     }
 
     private function forbidden(): JsonResponse

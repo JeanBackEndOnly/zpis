@@ -32,6 +32,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->parameters(['leave-requests' => 'leave_detail'])
         ->only(['index', 'store', 'show', 'destroy']);
 
+    // Accounts: Admin and HR (UserPolicy decides who can do what)
+    Route::prefix('admin')->group(function () {
+        Route::apiResource('users', UsersController::class)
+            ->only(['index', 'store', 'show', 'update', 'destroy']);
+    });
+
     // Admin-only routes
     Route::middleware(['admin', 'throttle:admin'])
         ->prefix('admin')
@@ -43,10 +49,6 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
             Route::apiResource('positions', PositionController::class)
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
-
-            // Accounts (the Employees table: add, edit, delete)
-            Route::apiResource('users', UsersController::class)
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
             Route::apiResource('schedules', ScheduleTemplateController::class)
