@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Badge from '../../components/Badge/Badge';
 import StatusBadge from '../../components/Badge/StatusBadge';
 import CrudPage, { type Option } from '../../components/admin/CrudPage';
+import { useAuth } from '../../features/auth/useAuth';
 import { employeeService } from '../../services/admin/employeeService';
 import type { Employee, EmployeePayload } from '../../types/admin/employee';
 
@@ -25,26 +26,47 @@ const sexOptions: Option[] = [
   { value: 'female', label: 'Female' },
 ];
 
+// HR can only manage these roles. Admin accounts are created by the seeder, not from this form.
+const hrRoleOptions: Option[] = roleOptions.filter((o) => ['payroll', 'head', 'employee'].includes(o.value));
+const newAccountRoleOptions: Option[] = roleOptions.filter((o) => o.value !== 'admin');
+
 const roleLabel = (role: string) => roleOptions.find((o) => o.value === role)?.label ?? role;
 
 export default function Employees() {
+  const { user } = useAuth();
+  const isAdmin = user?.user_role === 'admin';
+
+  // Role choices inside the Add/Edit form
+  const formRoleOptions = (row: Record<string, unknown> | null): Option[] => {
+    if (!isAdmin) return hrRoleOptions;
+    // An existing admin account keeps the Admin role when edited
+    return row?.user_role === 'admin' ? roleOptions : newAccountRoleOptions;
+  };
+
   return (
     <CrudPage<Employee, EmployeePayload>
       title="Employee"
       service={employeeService}
       rowLabel={(r) => r.full_name}
       twoColumn
-      rowActions={(r) => (
-        <Link
-          to={`/admin/employees/${r.id}`}
-          aria-label="View profile"
-          className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-        >
-          <Eye className="h-4 w-4" />
-        </Link>
-      )}
+      removeLabel={isAdmin ? 'Archive' : undefined}
+      removeNote="The account can no longer log in, but the record and its history are kept."
+      // Only admin can archive, and never their own account
+      canRemove={(r) => isAdmin && r.id !== user?.id}
+      rowActions={(r) =>
+        // The profile page is admin-only for now
+        isAdmin ? (
+          <Link
+            to={`/admin/employees/${r.id}`}
+            aria-label="View profile"
+            className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+          >
+            <Eye className="h-4 w-4" />
+          </Link>
+        ) : null
+      }
       filters={[
-        { name: 'user_role', label: 'Roles', options: roleOptions },
+        { name: 'user_role', label: 'Roles', options: isAdmin ? roleOptions : hrRoleOptions },
         { name: 'status', label: 'Statuses', options: statusOptions },
       ]}
       columns={[
@@ -56,9 +78,13 @@ export default function Employees() {
                 {`${r.first_name[0] ?? ''}${r.last_name[0] ?? ''}`.toUpperCase()}
               </div>
               <div className="min-w-0">
-                <Link to={`/admin/employees/${r.id}`} className="block truncate font-medium transition hover:text-red-600">
-                  {r.full_name}
-                </Link>
+                {isAdmin ? (
+                  <Link to={`/admin/employees/${r.id}`} className="block truncate font-medium transition hover:text-red-600">
+                    {r.full_name}
+                  </Link>
+                ) : (
+                  <span className="block truncate font-medium">{r.full_name}</span>
+                )}
                 <p className="truncate text-xs text-gray-500">{r.email}</p>
               </div>
             </div>
@@ -84,7 +110,7 @@ export default function Employees() {
           placeholder: 'At least 8 characters',
           editHint: 'Leave blank to keep the current password.',
         },
-        { name: 'user_role', label: 'Role', type: 'select', options: roleOptions },
+        { name: 'user_role', label: 'Role', type: 'select', getOptions: formRoleOptions },
         { name: 'status', label: 'Status', type: 'select', options: statusOptions },
       ]}
     />

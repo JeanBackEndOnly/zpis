@@ -26,7 +26,7 @@ export default function LoginForm() {
     try {
       const user = await login(email, password);
       const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
-      navigate(from ?? (user.user_role === 'admin' ? '/admin' : '/'), { replace: true });
+      navigate(from ?? (['admin', 'hr'].includes(user.user_role) ? '/admin' : '/'), { replace: true });
     } catch (err) {
       const validation = getValidationErrors(err);
       if (Object.keys(validation).length) setFieldErrors(validation);

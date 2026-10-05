@@ -15,14 +15,25 @@ class DepartmentsController extends Controller
 {
     use AuthorizesRequests;
 
+    // Loads the head employee together with the name fields (see Department::getHeadNameAttribute)
+    private const HEAD = 'head.user:id,first_name,middle_name,last_name,suffix';
+
     public function index(Request $request): JsonResponse
     {
         try {
             $this->authorize('viewAny', Department::class);
 
             $departments = Department::query()
+                ->with(self::HEAD)
+                ->when($request->filled('organization'), function ($query) use ($request) {
+                    $query->where('organization', $request->organization);
+                })
                 ->when($request->filled('search'), function ($query) use ($request) {
-                    $query->where('department_name', 'like', '%' . $request->search . '%');
+                    $search = '%' . $request->search . '%';
+                    $query->where(function ($q) use ($search) {
+                        $q->where('department_name', 'like', $search)
+                          ->orWhere('department_code', 'like', $search);
+                    });
                 })
                 ->orderBy('department_name')
                 ->paginate($request->integer('per_page', 10));
@@ -49,7 +60,7 @@ class DepartmentsController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => $department->department_name . ' has been created successfully.',
-                'data' => $department,
+                'data' => $department->load(self::HEAD),
             ], 201);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -66,7 +77,7 @@ class DepartmentsController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => 'Department retrieved successfully.',
-                'data' => $department,
+                'data' => $department->load(self::HEAD),
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -85,7 +96,7 @@ class DepartmentsController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => $department->department_name . ' has been updated successfully.',
-                'data' => $department->fresh(),
+                'data' => $department->fresh(self::HEAD),
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -94,26 +105,41 @@ class DepartmentsController extends Controller
         }
     }
 
+    /**
+     * DELETE /admin/departments/{department}
+     * Archives the department (soft delete). Blocked while it is still in use.
+     */
     public function destroy(Department $department): JsonResponse
     {
         try {
             $this->authorize('delete', $department);
 
-            // Block deletion while other records still depend on this department
-            if ($department->unit_sections()->exists() || $department->positions()->exists()) {
+            $inUse = [];
+            if ($department->unit_sections()->exists()) {
+                $inUse[] = 'unit sections';
+            }
+            if ($department->positions()->exists()) {
+                $inUse[] = 'positions';
+            }
+            if ($department->employees()->exists()) {
+                $inUse[] = 'employees';
+            }
+
+            if ($inUse) {
                 return response()->json([
                     'status' => 0,
-                    'message' => 'Cannot delete ' . $department->department_name
-                        . ' because it still has unit sections or positions.',
+                    'message' => 'Cannot archive ' . $department->department_name
+                        . ' because it is still used by ' . implode(', ', $inUse)
+                        . '. Archive or reassign them first.',
                 ], 409);
             }
 
             $name = $department->department_name;
-            $department->delete();
+            $department->delete(); // soft delete
 
             return response()->json([
                 'status' => 1,
-                'message' => $name . ' has been deleted successfully.',
+                'message' => $name . ' has been archived successfully.',
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();

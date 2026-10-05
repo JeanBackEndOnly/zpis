@@ -10,7 +10,6 @@ use Illuminate\Validation\Rule;
 class PositionRequest extends FormRequest
 {
     /**
-     * Determine if the user is authorized to make this request.
      * Real permission checks are done by PositionPolicy in the controller.
      */
     public function authorize(): bool
@@ -19,8 +18,6 @@ class PositionRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
@@ -42,15 +39,16 @@ class PositionRequest extends FormRequest
             'department_id' => [
                 $presence,
                 'integer',
-                Rule::exists('departments', 'id'),
+                Rule::exists('departments', 'id')->whereNull('deleted_at'),
             ],
             'position_title' => [
                 $presence,
                 'string',
                 'max:255',
-                // Title must be unique within the same department
+                // Title must be unique within the same department (archived ones are ignored)
                 Rule::unique('positions', 'position_title')
                     ->where('department_id', $departmentId)
+                    ->whereNull('deleted_at')
                     ->ignore($positionId),
             ],
         ];

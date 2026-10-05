@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\PositionRequest;
 use App\Models\Position;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -99,30 +98,32 @@ class PositionController extends Controller
         }
     }
 
+    /**
+     * DELETE /admin/positions/{position}
+     * Archives the position (soft delete). Blocked while employees hold it.
+     */
     public function destroy(Position $position): JsonResponse
     {
         try {
             $this->authorize('delete', $position);
 
-            $title = $position->position_title;
-            $position->delete();
-
-            return response()->json([
-                'status' => 1,
-                'message' => $title . ' has been deleted successfully.',
-            ], 200);
-        } catch (AuthorizationException $e) {
-            return $this->forbidden();
-        } catch (QueryException $e) {
-            // SQLSTATE 23000 = foreign key constraint (other records still use this position)
-            if ((string) $e->getCode() === '23000') {
+            if ($position->employees()->exists()) {
                 return response()->json([
                     'status' => 0,
-                    'message' => 'Cannot delete this position because it is still in use.',
+                    'message' => 'Cannot archive ' . $position->position_title
+                        . ' because employees still hold this position. Reassign them first.',
                 ], 409);
             }
 
-            return $this->serverError($e);
+            $title = $position->position_title;
+            $position->delete(); // soft delete
+
+            return response()->json([
+                'status' => 1,
+                'message' => $title . ' has been archived successfully.',
+            ], 200);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }

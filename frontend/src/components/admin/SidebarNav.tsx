@@ -1,7 +1,8 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { adminNav } from './adminNav';
+import { useAuth } from '../../features/auth/useAuth';
+import { navForRole } from './adminNav';
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
@@ -15,12 +16,14 @@ const childClass = ({ isActive }: { isActive: boolean }) =>
 
 export default function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  const items = navForRole(user?.user_role);
   // Until the user toggles a group, it is open only when one of its pages is active
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
   return (
     <nav className="flex flex-col gap-1">
-      {adminNav.map((item) => {
+      {items.map((item) => {
         if (!('children' in item)) {
           return (
             <NavLink key={item.to} to={item.to} end={item.end} onClick={onNavigate} className={linkClass}>

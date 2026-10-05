@@ -5,7 +5,7 @@ import { useAuth } from '../features/auth/useAuth';
 
 export default function Login() {
   const { user } = useAuth();
-  if (user) return <Navigate to={user.user_role === 'admin' ? '/admin' : '/'} replace />;
+  if (user) return <Navigate to={['admin', 'hr'].includes(user.user_role) ? '/admin' : '/'} replace />;
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">

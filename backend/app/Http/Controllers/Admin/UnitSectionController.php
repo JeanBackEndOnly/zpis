@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UnitSectionRequest;
 use App\Models\UnitSection;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,13 +15,16 @@ class UnitSectionController extends Controller
 {
     use AuthorizesRequests;
 
+    // Loads the head employee together with the name fields (see UnitSection::getHeadNameAttribute)
+    private const HEAD = 'head.user:id,first_name,middle_name,last_name,suffix';
+
     public function index(Request $request): JsonResponse
     {
         try {
             $this->authorize('viewAny', UnitSection::class);
 
             $unitSections = UnitSection::query()
-                ->with('department')
+                ->with(['department', self::HEAD])
                 ->when($request->filled('department_id'), function ($query) use ($request) {
                     $query->where('department_id', $request->department_id);
                 })
@@ -58,7 +60,7 @@ class UnitSectionController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => $unitSection->unit_section_name . ' has been created successfully.',
-                'data' => $unitSection->load('department'),
+                'data' => $unitSection->load(['department', self::HEAD]),
             ], 201);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -75,7 +77,7 @@ class UnitSectionController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => 'Unit section retrieved successfully.',
-                'data' => $unitSection->load('department'),
+                'data' => $unitSection->load(['department', self::HEAD]),
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -94,7 +96,7 @@ class UnitSectionController extends Controller
             return response()->json([
                 'status' => 1,
                 'message' => $unitSection->unit_section_name . ' has been updated successfully.',
-                'data' => $unitSection->fresh('department'),
+                'data' => $unitSection->fresh(['department', self::HEAD]),
             ], 200);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -103,30 +105,32 @@ class UnitSectionController extends Controller
         }
     }
 
+    /**
+     * DELETE /admin/unit-sections/{unit_section}
+     * Archives the unit/section (soft delete). Blocked while employees are assigned to it.
+     */
     public function destroy(UnitSection $unitSection): JsonResponse
     {
         try {
             $this->authorize('delete', $unitSection);
 
-            $name = $unitSection->unit_section_name;
-            $unitSection->delete();
-
-            return response()->json([
-                'status' => 1,
-                'message' => $name . ' has been deleted successfully.',
-            ], 200);
-        } catch (AuthorizationException $e) {
-            return $this->forbidden();
-        } catch (QueryException $e) {
-            // SQLSTATE 23000 = foreign key constraint (other records still use this unit section)
-            if ((string) $e->getCode() === '23000') {
+            if ($unitSection->employees()->exists()) {
                 return response()->json([
                     'status' => 0,
-                    'message' => 'Cannot delete this unit section because it is still in use.',
+                    'message' => 'Cannot archive ' . $unitSection->unit_section_name
+                        . ' because employees are still assigned to it. Reassign them first.',
                 ], 409);
             }
 
-            return $this->serverError($e);
+            $name = $unitSection->unit_section_name;
+            $unitSection->delete(); // soft delete
+
+            return response()->json([
+                'status' => 1,
+                'message' => $name . ' has been archived successfully.',
+            ], 200);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }

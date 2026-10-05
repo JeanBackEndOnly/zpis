@@ -10,27 +10,19 @@ use Illuminate\Validation\Rules\Password;
 
 class UsersRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     * Real permission checks are done by UserPolicy in the controller.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
-        // On update, the route parameter is the User model (route model binding)
         $user = $this->route('user');
         $userId = $user instanceof User ? $user->id : $user;
 
-        // PATCH = partial update, POST/PUT = full payload
         $presence = $this->isMethod('PATCH') ? 'sometimes' : 'required';
 
         return [
@@ -46,7 +38,6 @@ class UsersRequest extends FormRequest
                 'max:255',
                 Rule::unique('users', 'email')->ignore($userId),
             ],
-            // Required when creating; optional on update (blank = keep current password)
             'password'    => [$this->isMethod('POST') ? 'required' : 'nullable', Password::min(8)],
             'user_role'   => [$presence, Rule::in($this->allowedRoles())],
             'status'      => [$presence, Rule::in(User::STATUSES)],

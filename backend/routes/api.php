@@ -36,6 +36,11 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::prefix('admin')->group(function () {
         Route::apiResource('users', UsersController::class)
             ->only(['index', 'store', 'show', 'update', 'destroy']);
+
+        // System setup: Admin and HR can view (HR is view-only). The policies check the role.
+        Route::apiResource('departments', DepartmentsController::class)->only(['index', 'show']);
+        Route::apiResource('unit-sections', UnitSectionController::class)->only(['index', 'show']);
+        Route::apiResource('positions', PositionController::class)->only(['index', 'show']);
     });
 
     // Admin-only routes
@@ -43,13 +48,13 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->prefix('admin')
         ->group(function () {
             Route::apiResource('departments', DepartmentsController::class)
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
+                ->only(['store', 'update', 'destroy']);
 
             Route::apiResource('unit-sections', UnitSectionController::class)
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
+                ->only(['store', 'update', 'destroy']);
 
             Route::apiResource('positions', PositionController::class)
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
+                ->only(['store', 'update', 'destroy']);
 
             Route::apiResource('schedules', ScheduleTemplateController::class)
                 ->parameters(['schedules' => 'schedule_template'])

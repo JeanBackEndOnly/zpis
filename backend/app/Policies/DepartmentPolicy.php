@@ -4,64 +4,53 @@ namespace App\Policies;
 
 use App\Models\Department;
 use App\Models\User;
-use Illuminate\Auth\Access\Response;
 
 class DepartmentPolicy
 {
     /**
-     * Determine whether the user can view any models.
+     * Admin and HR can list (HR is view-only, for dropdowns).
      */
     public function viewAny(User $user): bool
     {
-        return true;
+        return $user->hasRole(User::ROLE_ADMIN, User::ROLE_HR);
     }
 
-    /**
-     * Determine whether the user can view the model.
-     */
     public function view(User $user, Department $department): bool
     {
-        return in_array($user->role, ['admin', 'hr'])
-            || $user->position_id === $position->id;
+        return $user->hasRole(User::ROLE_ADMIN, User::ROLE_HR);
     }
 
     /**
-     * Determine whether the user can create models.
+     * Only admin manages system setup.
      */
     public function create(User $user): bool
     {
-        return $user->user_role === 'admin';
+        return $user->isAdmin();
     }
 
-    /**
-     * Determine whether the user can update the model.
-     */
     public function update(User $user, Department $department): bool
     {
-        return $user->user_role === 'admin';
+        return $user->isAdmin();
     }
 
     /**
-     * Determine whether the user can delete the model.
+     * "delete" archives the record (soft delete).
      */
     public function delete(User $user, Department $department): bool
     {
-        return $user->user_role === 'admin';
+        return $user->isAdmin();
     }
 
-    /**
-     * Determine whether the user can restore the model.
-     */
     public function restore(User $user, Department $department): bool
     {
-        return $user->user_role === 'admin';
+        return $user->isAdmin();
     }
 
     /**
-     * Determine whether the user can permanently delete the model.
+     * Permanent deletion is not allowed for system setup records.
      */
     public function forceDelete(User $user, Department $department): bool
     {
-        return $user->user_role === 'admin';
+        return false;
     }
 }

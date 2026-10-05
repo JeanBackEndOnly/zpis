@@ -3,6 +3,7 @@ import AdminLayout from './components/admin/AdminLayout';
 import { ToastProvider } from './components/Toast/ToastProvider';
 import { AuthProvider } from './features/auth/AuthProvider';
 import RequireAuth from './features/auth/RequireAuth';
+import { useAuth } from './features/auth/useAuth';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import MyLeave from './pages/MyLeave';
@@ -28,6 +29,12 @@ const comingSoon = [
   { path: 'account-settings', title: 'Account Settings' },
 ];
 
+// HR has no dashboard yet, so it lands on the Employees page
+function AdminHome() {
+  const { user } = useAuth();
+  return user?.user_role === 'hr' ? <Navigate to="/admin/employees" replace /> : <Dashboard />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -41,22 +48,27 @@ export default function App() {
               <Route path="/leave" element={<MyLeave />} />
             </Route>
 
-            <Route element={<RequireAuth adminOnly />}>
+            <Route element={<RequireAuth roles={['admin', 'hr']} />}>
               <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<Dashboard />} />
+                <Route index element={<AdminHome />} />
+                {/* Admin and HR */}
                 <Route path="employees" element={<Employees />} />
-                <Route path="employees/:id" element={<EmployeeProfile />} />
-                <Route path="personnel-201-files" element={<Personnel201Files />} />
-                <Route path="personnel-201-files/:id" element={<EmployeeFiles />} />
-                <Route path="departments" element={<Departments />} />
-                <Route path="unit-sections" element={<UnitSections />} />
-                <Route path="positions" element={<Positions />} />
-                <Route path="schedule-templates" element={<ScheduleTemplates />} />
-                <Route path="employee-schedules" element={<EmployeeSchedules />} />
-                <Route path="leave-management" element={<LeaveManagement />} />
-                {comingSoon.map((page) => (
-                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                ))}
+
+                {/* Admin only (HR pages are added as each module is opened to HR) */}
+                <Route element={<RequireAuth roles={['admin']} />}>
+                  <Route path="employees/:id" element={<EmployeeProfile />} />
+                  <Route path="personnel-201-files" element={<Personnel201Files />} />
+                  <Route path="personnel-201-files/:id" element={<EmployeeFiles />} />
+                  <Route path="departments" element={<Departments />} />
+                  <Route path="unit-sections" element={<UnitSections />} />
+                  <Route path="positions" element={<Positions />} />
+                  <Route path="schedule-templates" element={<ScheduleTemplates />} />
+                  <Route path="employee-schedules" element={<EmployeeSchedules />} />
+                  <Route path="leave-management" element={<LeaveManagement />} />
+                  {comingSoon.map((page) => (
+                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                  ))}
+                </Route>
               </Route>
             </Route>
 

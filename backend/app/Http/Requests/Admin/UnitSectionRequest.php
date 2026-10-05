@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\EmployeeInformation;
 use App\Models\UnitSection;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -10,7 +12,6 @@ use Illuminate\Validation\Rule;
 class UnitSectionRequest extends FormRequest
 {
     /**
-     * Determine if the user is authorized to make this request.
      * Real permission checks are done by UnitSectionPolicy in the controller.
      */
     public function authorize(): bool
@@ -19,8 +20,6 @@ class UnitSectionRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
@@ -42,22 +41,41 @@ class UnitSectionRequest extends FormRequest
             'department_id' => [
                 $presence,
                 'integer',
-                Rule::exists('departments', 'id'),
+                Rule::exists('departments', 'id')->whereNull('deleted_at'),
             ],
             'unit_section_name' => [
                 $presence,
                 'string',
                 'max:255',
-                // Name must be unique within the same department
+                // Name must be unique within the same department (archived ones are ignored)
                 Rule::unique('unit_section', 'unit_section_name')
                     ->where('department_id', $departmentId)
+                    ->whereNull('deleted_at')
                     ->ignore($unitSectionId),
             ],
             'unit_section_code' => [
                 $presence,
                 'string',
                 'max:50',
-                Rule::unique('unit_section', 'unit_section_code')->ignore($unitSectionId),
+                Rule::unique('unit_section', 'unit_section_code')
+                    ->whereNull('deleted_at')
+                    ->ignore($unitSectionId),
+            ],
+            'head_employee_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('employee_information', 'id')->whereNull('deleted_at'),
+                function (string $attribute, mixed $value, Closure $fail) use ($departmentId) {
+                    // The head must work in the same department as the unit/section
+                    $belongs = EmployeeInformation::query()
+                        ->where('id', $value)
+                        ->where('department_id', $departmentId)
+                        ->exists();
+
+                    if (! $belongs) {
+                        $fail('The head must be an employee of the same department.');
+                    }
+                },
             ],
         ];
     }
@@ -71,6 +89,7 @@ class UnitSectionRequest extends FormRequest
             'unit_section_name.unique'      => 'This unit/section already exists in the selected department.',
             'unit_section_code.required'    => 'The unit/section code is required.',
             'unit_section_code.unique'      => 'This unit/section code is already in use.',
+            'head_employee_id.exists'       => 'The selected head does not exist.',
         ];
     }
 }

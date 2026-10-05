@@ -104,7 +104,6 @@ class UsersController extends Controller
                 unset($data['password']);
             }
 
-            // Keep at least one active admin
             $newRole   = $data['user_role'] ?? $user->user_role;
             $newStatus = $data['status'] ?? $user->status;
 
@@ -117,6 +116,7 @@ class UsersController extends Controller
                 ], 422);
             }
 
+            // Keep at least one active admin
             if ($user->isAdmin()
                 && ($newRole !== User::ROLE_ADMIN || $newStatus !== User::STATUS_ACTIVE)
                 && $this->isLastActiveAdmin($user)) {

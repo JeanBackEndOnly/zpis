@@ -1,11 +1,13 @@
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
 import { departmentService } from '../../services/admin/departmentService';
+import { employeeScheduleService } from '../../services/admin/employeeScheduleService';
 import type { CrudService } from '../../services/admin/crudService';
 import type { Department } from '../../types/admin/organization';
+import type { EmployeeOption } from '../../types/admin/schedule';
 import type { PaginatedResponse, ValidationErrors } from '../../types/api';
 import Button from '../Button/Button';
 import FormField from '../FormField/FormField';
@@ -24,8 +26,16 @@ export interface Option {
 export interface Field {
   name: string;
   label: string;
-  type: 'text' | 'email' | 'password' | 'date' | 'time' | 'select' | 'department';
+  type: 'text' | 'email' | 'password' | 'date' | 'time' | 'select' | 'department' | 'employee';
   options?: Option[]; // for type "select"
+  // Options that depend on the row being edited (null when adding). Overrides "options".
+  getOptions?: (row: Record<string, unknown> | null) => Option[];
+  // For type "employee": which employees to list (form = current form values, row = row being edited)
+  employeeFilter?: (
+    employee: EmployeeOption,
+    ctx: { form: Record<string, string>; row: Record<string, unknown> | null },
+  ) => boolean;
+  editOnly?: boolean; // show this field only when editing (hidden when adding)
   required?: boolean | 'create'; // default true; 'create' = required only when adding
   placeholder?: string;
   editHint?: string; // helper text shown only when editing
@@ -47,6 +57,9 @@ interface Props<T, P> {
   filters?: Filter[]; // dropdown filters next to the search box
   twoColumn?: boolean; // wide, two-column form (for long forms)
   rowActions?: (row: T) => ReactNode; // extra buttons shown before Edit / Delete
+  removeLabel?: string; // text of the remove action, default "Delete" (use "Archive" for soft delete)
+  removeNote?: string; // sentence shown under the confirmation question
+  canRemove?: (row: T) => boolean; // hide the remove button for some rows
 }
 
 export default function CrudPage<T extends { id: number }, P extends object>({
@@ -58,7 +71,12 @@ export default function CrudPage<T extends { id: number }, P extends object>({
   filters = [],
   twoColumn = false,
   rowActions,
+  removeLabel = 'Delete',
+  removeNote = 'This action cannot be undone.',
+  canRemove,
 }: Props<T, P>) {
+  const isArchive = removeLabel !== 'Delete';
+  const RemoveIcon = isArchive ? Archive : Trash2;
   const [data, setData] = useState<PaginatedResponse<T> | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -70,8 +88,12 @@ export default function CrudPage<T extends { id: number }, P extends object>({
   const [departments, setDepartments] = useState<Department[]>([]);
   const needsDepartments = fields.some((f) => f.type === 'department');
 
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const needsEmployees = fields.some((f) => f.type === 'employee');
+
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingRow, setEditingRow] = useState<T | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [formErrors, setFormErrors] = useState<ValidationErrors>({});
   const [formError, setFormError] = useState('');
@@ -106,13 +128,25 @@ export default function CrudPage<T extends { id: number }, P extends object>({
       .catch(() => setDepartments([]));
   }, [needsDepartments]);
 
+  useEffect(() => {
+    if (!needsEmployees) return;
+    employeeScheduleService
+      .employeeOptions()
+      .then((res) => setEmployees(res.data))
+      .catch(() => setEmployees([]));
+  }, [needsEmployees]);
+
   const setField = (name: string, value: string) => setForm((prev) => ({ ...prev, [name]: value }));
+
+  // Fields shown in the form (some are hidden while adding)
+  const visibleFields = fields.filter((f) => !(f.editOnly && editingId === null));
 
   const isRequired = (f: Field) =>
     f.required === undefined || f.required === true || (f.required === 'create' && editingId === null);
 
   function openCreate() {
     setEditingId(null);
+    setEditingRow(null);
     setForm(Object.fromEntries(fields.map((f) => [f.name, ''])));
     setFormErrors({});
     setFormError('');
@@ -122,6 +156,7 @@ export default function CrudPage<T extends { id: number }, P extends object>({
   function openEdit(row: T) {
     const record = row as unknown as Record<string, unknown>;
     setEditingId(row.id);
+    setEditingRow(row);
     setForm(
       Object.fromEntries(
         fields.map((f) => {
@@ -143,7 +178,12 @@ export default function CrudPage<T extends { id: number }, P extends object>({
     setFormError('');
 
     const payload = Object.fromEntries(
-      fields.map((f) => [f.name, f.type === 'department' ? Number(form[f.name]) : form[f.name]]),
+      visibleFields.map((f) => {
+        if (f.type === 'department') return [f.name, Number(form[f.name])];
+        // An empty head means "no head"
+        if (f.type === 'employee') return [f.name, form[f.name] ? Number(form[f.name]) : null];
+        return [f.name, form[f.name]];
+      }),
     ) as P;
 
     try {
@@ -204,11 +244,33 @@ export default function CrudPage<T extends { id: number }, P extends object>({
       );
     }
 
+    if (f.type === 'employee') {
+      const ctx = { form, row: editingRow as unknown as Record<string, unknown> | null };
+      const list = employees.filter((e) => (f.employeeFilter ? f.employeeFilter(e, ctx) : true));
+      // Keep the saved employee in the list even if the filter no longer matches
+      const saved = value && !list.some((e) => String(e.id) === value)
+        ? employees.find((e) => String(e.id) === value)
+        : undefined;
+      const shown = saved ? [saved, ...list] : list;
+
+      return (
+        <select className="input" value={value} onChange={onChange} required={required}>
+          <option value="">{shown.length ? 'No head assigned' : 'No employees available'}</option>
+          {shown.map((e) => (
+            <option key={e.id} value={e.id}>{e.name} ({e.employment_id})</option>
+          ))}
+        </select>
+      );
+    }
+
     if (f.type === 'select') {
+      const options = f.getOptions
+        ? f.getOptions(editingRow as unknown as Record<string, unknown> | null)
+        : f.options;
       return (
         <select className="input" value={value} onChange={onChange} required={required}>
           <option value="">Select {f.label.toLowerCase()}</option>
-          {f.options?.map((o) => (
+          {options?.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
@@ -303,13 +365,15 @@ export default function CrudPage<T extends { id: number }, P extends object>({
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
-                        <button
-                          onClick={() => openDelete(row)}
-                          aria-label="Delete"
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {(canRemove?.(row) ?? true) && (
+                          <button
+                            onClick={() => openDelete(row)}
+                            aria-label={removeLabel}
+                            className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                          >
+                            <RemoveIcon className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -349,7 +413,7 @@ export default function CrudPage<T extends { id: number }, P extends object>({
             <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>
           )}
           <div className={twoColumn ? 'grid gap-x-4 sm:grid-cols-2' : ''}>
-            {fields.map((f) => (
+            {visibleFields.map((f) => (
               <div key={f.name} className={twoColumn && f.full ? 'sm:col-span-2' : ''}>
                 <FormField
                   label={isRequired(f) ? f.label : `${f.label} (optional)`}
@@ -368,14 +432,14 @@ export default function CrudPage<T extends { id: number }, P extends object>({
         </form>
       </Modal>
 
-      <Modal open={deleting !== null} title={`Delete ${title}`} onClose={() => setDeleting(null)}>
+      <Modal open={deleting !== null} title={`${removeLabel} ${title}`} onClose={() => setDeleting(null)}>
         <div className="flex gap-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
-            <Trash2 className="h-5 w-5" />
+            <RemoveIcon className="h-5 w-5" />
           </div>
           <p className="text-sm text-gray-600">
-            Are you sure you want to delete{' '}
-            <span className="font-semibold text-gray-900">{deletingLabel}</span>? This action cannot be undone.
+            Are you sure you want to {removeLabel.toLowerCase()}{' '}
+            <span className="font-semibold text-gray-900">{deletingLabel}</span>? {removeNote}
           </p>
         </div>
         {deleteError && (
@@ -384,8 +448,8 @@ export default function CrudPage<T extends { id: number }, P extends object>({
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
           <Button onClick={handleDelete} loading={deleteLoading}>
-            <Trash2 className="h-4 w-4" />
-            Delete
+            <RemoveIcon className="h-4 w-4" />
+            {removeLabel}
           </Button>
         </div>
       </Modal>

@@ -24,12 +24,12 @@ export default function Home() {
           >
             My leave requests
           </Link>
-          {user?.user_role === 'admin' && (
+          {(user?.user_role === 'admin' || user?.user_role === 'hr') && (
             <Link
               to="/admin"
               className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
             >
-              Go to admin panel
+              {user.user_role === 'hr' ? 'Go to HR panel' : 'Go to admin panel'}
             </Link>
           )}
           <Button variant="secondary" onClick={logout}>Logout</Button>

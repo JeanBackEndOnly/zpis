@@ -2,6 +2,9 @@ export interface Department {
   id: number;
   department_name: string;
   department_code: string;
+  organization?: string | null;
+  head_employee_id?: number | null;
+  head_name?: string | null;
 }
 
 export interface UnitSection {
@@ -9,6 +12,8 @@ export interface UnitSection {
   department_id: number;
   unit_section_name: string;
   unit_section_code: string;
+  head_employee_id?: number | null;
+  head_name?: string | null;
   department?: Department;
 }
 
@@ -19,6 +24,6 @@ export interface Position {
   department?: Department;
 }
 
-export type DepartmentPayload = Omit<Department, 'id'>;
-export type UnitSectionPayload = Omit<UnitSection, 'id' | 'department'>;
+export type DepartmentPayload = Omit<Department, 'id' | 'head_name'>;
+export type UnitSectionPayload = Omit<UnitSection, 'id' | 'department' | 'head_name'>;
 export type PositionPayload = Omit<Position, 'id' | 'department'>;

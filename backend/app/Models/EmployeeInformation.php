@@ -6,9 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class EmployeeInformation extends Model
 {
+    use SoftDeletes;
     // Edit this list to match your HR policy
     public const EMPLOYMENT_STATUSES = ['Regular', 'Probationary', 'Contractual', 'Casual', 'Part-time'];
 

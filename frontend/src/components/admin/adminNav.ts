@@ -13,25 +13,28 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
+import type { UserRole } from '../../types/user';
 
 export interface NavLinkItem {
   label: string;
   icon: LucideIcon;
   to: string;
   end?: boolean;
+  roles?: UserRole[]; // who sees this item (default: admin only)
 }
 
 export interface NavGroupItem {
   label: string;
   icon: LucideIcon;
   children: { label: string; to: string }[];
+  roles?: UserRole[]; // who sees this group (default: admin only)
 }
 
 export type NavItem = NavLinkItem | NavGroupItem;
 
 export const adminNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/admin', end: true },
-  { label: 'Employees', icon: Users, to: '/admin/employees' },
+  { label: 'Employees', icon: Users, to: '/admin/employees', roles: ['admin', 'hr'] },
   { label: 'Personnel 201 Files', icon: FolderOpen, to: '/admin/personnel-201-files' },
   {
     label: 'System Management',
@@ -58,3 +61,8 @@ export const adminNav: NavItem[] = [
   { label: 'Announcements', icon: Megaphone, to: '/admin/announcements' },
   { label: 'Account Settings', icon: UserCog, to: '/admin/account-settings' },
 ];
+
+/** Menu items visible to a role (items without "roles" are admin only). */
+export function navForRole(role: UserRole | undefined): NavItem[] {
+  return adminNav.filter((item) => (item.roles ?? ['admin']).includes(role as UserRole));
+}
