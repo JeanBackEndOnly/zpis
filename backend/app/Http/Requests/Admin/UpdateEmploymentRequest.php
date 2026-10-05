@@ -37,17 +37,22 @@ class UpdateEmploymentRequest extends FormRequest
 
         return [
             // Employment
-            'department_id'   => ['required', 'integer', Rule::exists('departments', 'id')],
+            // Archived (soft-deleted) departments, units and positions cannot be assigned
+            'department_id'   => ['required', 'integer', Rule::exists('departments', 'id')->whereNull('deleted_at')],
             // The unit section and position must belong to the chosen department
             'unit_section_id' => [
                 $departmentHasUnits ? 'required' : 'nullable',
                 'integer',
-                Rule::exists('unit_section', 'id')->where('department_id', $departmentId),
+                Rule::exists('unit_section', 'id')
+                    ->where('department_id', $departmentId)
+                    ->whereNull('deleted_at'),
             ],
             'position_id'     => [
                 'required',
                 'integer',
-                Rule::exists('positions', 'id')->where('department_id', $departmentId),
+                Rule::exists('positions', 'id')
+                    ->where('department_id', $departmentId)
+                    ->whereNull('deleted_at'),
             ],
             'employment_id'   => [
                 'required',
@@ -83,9 +88,10 @@ class UpdateEmploymentRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'department_id.exists'   => 'The selected department does not exist or has been archived.',
             'unit_section_id.required' => 'Please select a unit section for this department.',
-            'unit_section_id.exists' => 'The selected unit section does not belong to the selected department.',
-            'position_id.exists'     => 'The selected position does not belong to the selected department.',
+            'unit_section_id.exists' => 'The selected unit section does not belong to the selected department, or has been archived.',
+            'position_id.exists'     => 'The selected position does not belong to the selected department, or has been archived.',
             'employment_id.unique'   => 'This employment ID is already assigned to another employee.',
             'date_hired.before_or_equal' => 'The date hired cannot be in the future.',
             'date_hired.date_format'     => 'The date hired must use the format YYYY-MM-DD.',

@@ -1,4 +1,4 @@
-import { Building2, Hash, Mail, Network, type LucideIcon } from 'lucide-react';
+import { Building2, Hash, Mail, Network, UserCheck, type LucideIcon } from 'lucide-react';
 import Badge from '../../Badge/Badge';
 import StatusBadge from '../../Badge/StatusBadge';
 import type { EmployeeProfile } from '../../../types/admin/employeeProfile';
@@ -20,7 +20,7 @@ function Row({ icon: Icon, label, value }: { icon: LucideIcon; label: string; va
 const roleLabel = (role: string) => (role === 'hr' ? 'HR' : role.charAt(0).toUpperCase() + role.slice(1));
 
 export default function ProfileCard({ profile }: { profile: EmployeeProfile }) {
-  const { user, employment } = profile;
+  const { user, employment, head_of } = profile;
   const initials = `${user.first_name[0] ?? ''}${user.last_name[0] ?? ''}`.toUpperCase();
 
   return (
@@ -41,6 +41,13 @@ export default function ProfileCard({ profile }: { profile: EmployeeProfile }) {
         <Row icon={Hash} label="Employee ID" value={employment?.employment_id ?? '—'} />
         <Row icon={Building2} label="Department" value={employment?.department?.department_name ?? '—'} />
         <Row icon={Network} label="Unit" value={employment?.unit_section?.unit_section_name ?? '—'} />
+        {head_of.length > 0 && (
+          <Row
+            icon={UserCheck}
+            label="Head of"
+            value={head_of.map((h) => `${h.name} (${h.type === 'department' ? 'Department' : 'Unit'})`).join(', ')}
+          />
+        )}
         <Row icon={Mail} label="Email" value={user.email} />
       </dl>
     </div>

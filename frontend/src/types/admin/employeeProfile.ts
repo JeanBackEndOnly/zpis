@@ -54,12 +54,34 @@ export interface LeaveCreditRow {
   remaining: string;
 }
 
+// Head is an assignment (set in System Management), not a role: shown read-only on the profile
+export interface HeadAssignment {
+  type: 'department' | 'unit_section';
+  id: number;
+  name: string;
+}
+
 export interface EmployeeProfile {
   user: ProfileUser;
   employment: EmploymentInfo | null;
   leave_credits: LeaveCreditRow[];
+  head_of: HeadAssignment[];
 }
 
 export interface LeavePayload {
   credits: { leave_type: LeaveType; used: number; remaining: number }[];
+}
+
+// One row of the profile's Audit Log tab (GET /admin/employees/{id}/audit-logs)
+export interface AuditLogEntry {
+  id: number;
+  action: string; // created, updated, ...
+  section: string; // Personal Information, Employment Details or Leave Details
+  actor_name: string;
+  actor_role: string | null;
+  is_override: boolean;
+  reason: string | null;
+  old_values: Record<string, string | null>;
+  new_values: Record<string, string | null>;
+  created_at: string;
 }

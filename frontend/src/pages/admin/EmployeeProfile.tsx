@@ -1,6 +1,7 @@
-import { ArrowLeft, Briefcase, CalendarDays, User } from 'lucide-react';
+import { ArrowLeft, Briefcase, CalendarDays, History, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import AuditLogTab from '../../components/admin/profile/AuditLogTab';
 import EmploymentTab from '../../components/admin/profile/EmploymentTab';
 import LeaveTab from '../../components/admin/profile/LeaveTab';
 import PersonalTab from '../../components/admin/profile/PersonalTab';
@@ -12,12 +13,13 @@ import { employeeProfileService } from '../../services/admin/employeeProfileServ
 import type { EmployeeProfile as Profile } from '../../types/admin/employeeProfile';
 import type { ApiResponse } from '../../types/api';
 
-type TabId = 'personal' | 'employment' | 'leave';
+type TabId = 'personal' | 'employment' | 'leave' | 'audit';
 
 const tabs: TabItem<TabId>[] = [
   { id: 'personal', label: 'Personal Information', icon: User },
   { id: 'employment', label: 'Employment Details', icon: Briefcase },
   { id: 'leave', label: 'Leave Details', icon: CalendarDays },
+  { id: 'audit', label: 'Audit Log', shortLabel: 'Audit', icon: History },
 ];
 
 export default function EmployeeProfile() {
@@ -29,6 +31,8 @@ export default function EmployeeProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<TabId>('personal');
+  // Bumped after every save so the Audit Log tab reloads and shows the new entry
+  const [auditRefresh, setAuditRefresh] = useState(0);
 
   useEffect(() => {
     employeeProfileService
@@ -41,6 +45,7 @@ export default function EmployeeProfile() {
   // Every save returns the full profile, so the card and all tabs stay in sync
   function handleSaved(res: ApiResponse<Profile>) {
     setProfile(res.data);
+    setAuditRefresh((n) => n + 1);
     toast.success(res.message);
   }
 
@@ -74,6 +79,9 @@ export default function EmployeeProfile() {
               </div>
               <div className={tab === 'leave' ? '' : 'hidden'}>
                 <LeaveTab profile={profile} onSaved={handleSaved} />
+              </div>
+              <div className={tab === 'audit' ? '' : 'hidden'}>
+                <AuditLogTab userId={profile.user.id} refreshKey={auditRefresh} />
               </div>
             </div>
           </div>

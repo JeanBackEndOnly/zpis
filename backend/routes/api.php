@@ -98,6 +98,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
             // Employee profile page: one GET loads everything, one PUT per tab
+                        // Employee profile page: one GET loads everything, one PUT per tab
             Route::prefix('employees/{user}')
                 ->whereNumber('user')
                 ->name('employees.')
@@ -106,6 +107,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                     Route::put('/personal', [EmployeeProfileController::class, 'updatePersonal'])->name('personal.update');
                     Route::put('/employment', [EmployeeProfileController::class, 'updateEmployment'])->name('employment.update');
                     Route::put('/leave', [EmployeeProfileController::class, 'updateLeave'])->name('leave.update');
+                    Route::get('/audit-logs', [EmployeeProfileController::class, 'auditLogs'])->name('audit-logs'); // NEW
                 });
 
             // Routes For Annoucements ==============================================================================

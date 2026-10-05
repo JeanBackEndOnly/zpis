@@ -15,7 +15,7 @@ interface Props<T extends string> {
 
 export default function Tabs<T extends string>({ tabs, active, onChange }: Props<T>) {
   return (
-    <div role="tablist" className="flex overflow-x-auto border-b border-gray-200 px-2 sm:gap-1 sm:px-4">
+    <div role="tablist" className="flex flex-wrap overflow-x-hidden border-b border-gray-200 px-2 sm:gap-1 sm:px-4">
       {tabs.map((tab) => {
         const isActive = tab.id === active;
         return (
