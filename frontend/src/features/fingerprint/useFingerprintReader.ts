@@ -57,7 +57,8 @@ export type ReaderStatus =
   | 'capturing'; // waiting for a finger
 
 export interface Capture {
-  image: string; // data URL
+  image: string; // data URL, for showing the scan
+  raw: string; // plain base64 PNG, for sending to the server
   quality: string;
   at: Date;
 }
@@ -103,8 +104,7 @@ export function useFingerprintReader() {
   const apiRef = useRef<FingerprintApi | null>(null);
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [devices, setDevices] = useState<string[]>([]);
-  const [capture, setCapture] = useState<Capture | null>(null);
-  const [captureCount, setCaptureCount] = useState(0);
+  const [captures, setCaptures] = useState<Capture[]>([]);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -145,9 +145,9 @@ export function useFingerprintReader() {
         if (cancelled) return;
         try {
           const samples = JSON.parse(e.samples) as string[];
-          const image = `data:image/png;base64,${sdk.b64UrlTo64(samples[0])}`;
-          setCapture((prev) => ({ image, quality: prev?.quality ?? 'Good', at: new Date() }));
-          setCaptureCount((n) => n + 1);
+          const raw = sdk.b64UrlTo64(samples[0]);
+          const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: 'Good', at: new Date() };
+          setCaptures((prev) => [...prev, next]);
         } catch {
           // ignore a malformed sample, the next scan will replace it
         }
@@ -155,7 +155,7 @@ export function useFingerprintReader() {
       api.onQualityReported = (e) => {
         if (cancelled) return;
         const quality = sdk.QualityCode[e.quality] ?? String(e.quality);
-        setCapture((prev) => (prev ? { ...prev, quality } : prev));
+        setCaptures((prev) => (prev.length ? [...prev.slice(0, -1), { ...prev[prev.length - 1], quality }] : prev));
       };
 
       try {
@@ -190,8 +190,7 @@ export function useFingerprintReader() {
     const api = apiRef.current;
     const sdk = window.Fingerprint;
     if (!api || !sdk) return;
-    setCapture(null);
-    setCaptureCount(0);
+    setCaptures([]);
     try {
       await api.startAcquisition(sdk.SampleFormat.PngImage);
       setStatus('capturing');
@@ -212,8 +211,7 @@ export function useFingerprintReader() {
   const retry = useCallback(() => {
     setStatus('loading');
     setDevices([]);
-    setCapture(null);
-    setCaptureCount(0);
+    setCaptures([]);
     setAttempt((n) => n + 1);
   }, []);
 
@@ -221,5 +219,5 @@ export function useFingerprintReader() {
   const effectiveStatus: ReaderStatus =
     (status === 'ready' || status === 'capturing') && devices.length === 0 ? 'no-device' : status;
 
-  return { status: effectiveStatus, devices, capture, captureCount, start, stop, retry };
+  return { status: effectiveStatus, devices, captures, start, stop, retry };
 }

@@ -18,7 +18,8 @@ import Positions from './pages/admin/Positions';
 import ScheduleTemplates from './pages/admin/ScheduleTemplates';
 import UnitSections from './pages/admin/UnitSections';
 import EmployeeFiles from './pages/admin/EmployeeFiles';
-import FingerprintTest from './pages/FingerprintTest';
+import BiometricTest from './pages/BiometricTest';
+import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
 
 // Modules that are in the menu but not built yet
@@ -43,7 +44,8 @@ export default function App() {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route path="/fingerprint-test" element={<FingerprintTest />} />
+            <Route path="/biometric-test" element={<BiometricTest />} />
+            <Route path="/fingerprint-test" element={<Navigate to="/biometric-test" replace />} />
 
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Home />} />
@@ -55,6 +57,7 @@ export default function App() {
                 <Route index element={<AdminHome />} />
                 {/* Admin and HR */}
                 <Route path="employees" element={<Employees />} />
+                <Route path="biometric-verify" element={<BiometricVerify />} />
 
                 {/* Admin only (HR pages are added as each module is opened to HR) */}
                 <Route element={<RequireAuth roles={['admin']} />}>

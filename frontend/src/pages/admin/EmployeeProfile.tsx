@@ -1,4 +1,4 @@
-import { ArrowLeft, Briefcase, CalendarDays, History, User } from 'lucide-react';
+import { ArrowLeft, Briefcase, CalendarDays, Fingerprint, History, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AuditLogTab from '../../components/admin/profile/AuditLogTab';
@@ -12,13 +12,15 @@ import { getErrorMessage } from '../../lib/getErrorMessage';
 import { employeeProfileService } from '../../services/admin/employeeProfileService';
 import type { EmployeeProfile as Profile } from '../../types/admin/employeeProfile';
 import type { ApiResponse } from '../../types/api';
+import BiometricsTab from '../../components/admin/profile/BiometricsTab';
 
-type TabId = 'personal' | 'employment' | 'leave' | 'audit';
+type TabId = 'personal' | 'employment' | 'leave' | 'biometrics' | 'audit';
 
 const tabs: TabItem<TabId>[] = [
   { id: 'personal', label: 'Personal Information', icon: User },
   { id: 'employment', label: 'Employment Details', icon: Briefcase },
   { id: 'leave', label: 'Leave Details', icon: CalendarDays },
+  { id: 'biometrics', label: 'Biometrics', icon: Fingerprint },
   { id: 'audit', label: 'Audit Log', shortLabel: 'Audit', icon: History },
 ];
 
@@ -79,6 +81,9 @@ export default function EmployeeProfile() {
               </div>
               <div className={tab === 'leave' ? '' : 'hidden'}>
                 <LeaveTab profile={profile} onSaved={handleSaved} />
+              </div>
+              <div className={tab === 'biometrics' ? '' : 'hidden'}>
+                <BiometricsTab userId={profile.user.id} employeeName={profile.user.full_name} />
               </div>
               <div className={tab === 'audit' ? '' : 'hidden'}>
                 <AuditLogTab userId={profile.user.id} refreshKey={auditRefresh} />

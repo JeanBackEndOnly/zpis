@@ -10,7 +10,7 @@ export default function Login() {
   return (
     <div className="flex min-h-screen flex-col">
       <Link
-        to="/fingerprint-test"
+        to="/biometric-test"
         className="flex shrink-0 items-center justify-center gap-2 bg-gray-900 px-4 py-2.5 text-center text-sm text-white transition hover:bg-gray-800"
       >
         <Fingerprint className="h-4 w-4 shrink-0" />

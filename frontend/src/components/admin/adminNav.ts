@@ -2,6 +2,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  Fingerprint,
   Clock,
   FolderOpen,
   LayoutDashboard,
@@ -35,6 +36,7 @@ export type NavItem = NavLinkItem | NavGroupItem;
 export const adminNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/admin', end: true },
   { label: 'Employees', icon: Users, to: '/admin/employees', roles: ['admin', 'hr'] },
+  { label: 'Biometric Verify', icon: Fingerprint, to: '/admin/biometric-verify', roles: ['admin', 'hr'] },
   { label: 'Personnel 201 Files', icon: FolderOpen, to: '/admin/personnel-201-files' },
   {
     label: 'System Management',

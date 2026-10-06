@@ -19,7 +19,7 @@ use App\Models\EmployeeInformation;
     'sex', 'civil_status', 'citizenship', 'religion', 'birthday', 'birthPlace',
     'email', 'password', 'user_role', 'status',
 ])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'fingerprint_template', 'face_descriptor'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -58,14 +58,19 @@ class User extends Authenticatable
         self::STATUS_INACTIVE,
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-        ];
-    }
-
+protected function casts(): array
+{
+    return [
+        'email_verified_at' => 'datetime',
+        'password' => 'hashed',
+        // Biometrics are encrypted at rest and never sent in API responses
+        'fingerprint_template' => 'encrypted:array',
+        'face_descriptor' => 'encrypted:array',
+        'fingerprint_enrolled_at' => 'datetime',
+        'face_enrolled_at' => 'datetime',
+        'biometric_consent_at' => 'datetime',
+    ];
+}
     /*
     |--------------------------------------------------------------------------
     | Role helpers
@@ -151,5 +156,15 @@ class User extends Authenticatable
 
     public function employee_information(){
         return $this->hasOne(EmployeeInformation::class);
+    }
+
+    public function fingerprintEnrolledBy()
+    {
+        return $this->belongsTo(User::class, 'fingerprint_enrolled_by')->withTrashed();
+    }
+
+    public function faceEnrolledBy()
+    {
+        return $this->belongsTo(User::class, 'face_enrolled_by')->withTrashed();
     }
 }

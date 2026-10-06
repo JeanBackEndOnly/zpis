@@ -9,11 +9,13 @@ use App\Http\Controllers\Admin\EmployeeScheduleController;
 use App\Http\Controllers\Admin\LeaveDetailsController;
 use App\Http\Controllers\Admin\Personnel201FilesController;
 use App\Http\Controllers\Admin\UsersController;
+use App\Http\Controllers\Admin\BiometricController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\Admin\AnnouncementController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+
 
 // Public routes (strict limit to block brute-force login attempts)
 Route::post('/login', [AuthenticationController::class, 'login'])
@@ -55,6 +57,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
             Route::apiResource('positions', PositionController::class)
                 ->only(['store', 'update', 'destroy']);
+
+                // Biometric Verify: who does this face / fingerprint belong to? (Admin and HR)
+            Route::post('biometrics/identify/face', [BiometricController::class, 'identifyFace'])
+                ->name('biometrics.identify.face');
+            Route::post('biometrics/identify/fingerprint', [BiometricController::class, 'identifyFingerprint'])
+                ->name('biometrics.identify.fingerprint');
 
             Route::apiResource('schedules', ScheduleTemplateController::class)
                 ->parameters(['schedules' => 'schedule_template'])
@@ -109,6 +117,13 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                     Route::put('/leave', [EmployeeProfileController::class, 'updateLeave'])->name('leave.update');
                     Route::get('/audit-logs', [EmployeeProfileController::class, 'auditLogs'])->name('audit-logs'); // NEW
                 });
+
+            // Biometrics tab: status, enroll / re-enroll, revoke
+            Route::get('/biometrics', [BiometricController::class, 'show'])->name('biometrics.show');
+            Route::post('/biometrics/fingerprint', [BiometricController::class, 'enrollFingerprint'])->name('biometrics.fingerprint');
+            Route::post('/biometrics/face', [BiometricController::class, 'enrollFace'])->name('biometrics.face');
+            Route::delete('/biometrics/{type}', [BiometricController::class, 'revoke'])
+                ->where('type', 'fingerprint|face')->name('biometrics.revoke');
 
             // Routes For Annoucements ==============================================================================
             Route::apiResource('announcements', AnnouncementController::class)

@@ -35,4 +35,15 @@ return [
         ],
     ],
 
+    'face' => [
+        // Smaller = stricter. 0.6 is the face-api default, 0.5 is safer for attendance/identity use.
+        'threshold' => (float) env('FACE_MATCH_THRESHOLD', 0.5),
+    ],
+
+    // External fingerprint matching engine (see App\Services\Biometrics\FingerprintMatcher)
+    'fingerprint_matcher' => [
+        'url' => env('FINGERPRINT_MATCHER_URL'),
+        'token' => env('FINGERPRINT_MATCHER_TOKEN'),
+    ],
+
 ];
