@@ -106,7 +106,6 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
             // Employee profile page: one GET loads everything, one PUT per tab
-                        // Employee profile page: one GET loads everything, one PUT per tab
             Route::prefix('employees/{user}')
                 ->whereNumber('user')
                 ->name('employees.')
@@ -115,17 +114,16 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                     Route::put('/personal', [EmployeeProfileController::class, 'updatePersonal'])->name('personal.update');
                     Route::put('/employment', [EmployeeProfileController::class, 'updateEmployment'])->name('employment.update');
                     Route::put('/leave', [EmployeeProfileController::class, 'updateLeave'])->name('leave.update');
-                    Route::get('/audit-logs', [EmployeeProfileController::class, 'auditLogs'])->name('audit-logs'); // NEW
+                    Route::get('/audit-logs', [EmployeeProfileController::class, 'auditLogs'])->name('audit-logs');
+
+                    // Biometrics tab: /admin/employees/{user}/biometrics
+                    Route::get('/biometrics', [BiometricController::class, 'show'])->name('biometrics.show');
+                    Route::post('/biometrics/fingerprint', [BiometricController::class, 'enrollFingerprint'])->name('biometrics.fingerprint');
+                    Route::post('/biometrics/face', [BiometricController::class, 'enrollFace'])->name('biometrics.face');
+                    Route::delete('/biometrics/{type}', [BiometricController::class, 'revoke'])
+                        ->where('type', 'fingerprint|face')->name('biometrics.revoke');
                 });
 
-            // Biometrics tab: status, enroll / re-enroll, revoke
-            Route::get('/biometrics', [BiometricController::class, 'show'])->name('biometrics.show');
-            Route::post('/biometrics/fingerprint', [BiometricController::class, 'enrollFingerprint'])->name('biometrics.fingerprint');
-            Route::post('/biometrics/face', [BiometricController::class, 'enrollFace'])->name('biometrics.face');
-            Route::delete('/biometrics/{type}', [BiometricController::class, 'revoke'])
-                ->where('type', 'fingerprint|face')->name('biometrics.revoke');
-
-            // Routes For Annoucements ==============================================================================
             Route::apiResource('announcements', AnnouncementController::class)
                 ->only([
                     'index',

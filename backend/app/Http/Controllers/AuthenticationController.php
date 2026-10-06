@@ -16,7 +16,10 @@ class AuthenticationController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', $credentials['email'])->first();
+        // Only load what login needs. Skips the large encrypted biometric columns.
+        $user = User::select(['id', 'email', 'password', 'user_role', 'status'])
+            ->where('email', $credentials['email'])
+            ->first();
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             return response()->json([
