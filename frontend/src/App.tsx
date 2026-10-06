@@ -18,6 +18,7 @@ import Positions from './pages/admin/Positions';
 import ScheduleTemplates from './pages/admin/ScheduleTemplates';
 import UnitSections from './pages/admin/UnitSections';
 import EmployeeFiles from './pages/admin/EmployeeFiles';
+import FingerprintTest from './pages/FingerprintTest';
 import Personnel201Files from './pages/admin/Personnel201Files';
 
 // Modules that are in the menu but not built yet
@@ -42,6 +43,7 @@ export default function App() {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/fingerprint-test" element={<FingerprintTest />} />
 
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Home />} />
