@@ -28,7 +28,6 @@ use App\Http\Controllers\Hr\EmployeeProfileController as EmployeeProfileControll
 use App\Http\Controllers\Hr\EmployeeScheduleController as EmployeeScheduleControllerHr;
 use App\Http\Controllers\Hr\LeaveDetailsController as LeaveDetailsControllerHr;
 use App\Http\Controllers\Hr\LeaveRequestController as LeaveRequestControllerHr;
-use App\Http\Controllers\Hr\OvertimeDetailsController as OvertimeDetailsControllerHr;
 use App\Http\Controllers\Hr\Personnel201FilesController as Personnel201FilesControllerHr;
 use App\Http\Controllers\Hr\ScheduleBatchController as ScheduleBatchControllerHr;
 use App\Http\Controllers\Hr\ScheduleTemplateController as ScheduleTemplateControllerHr;
@@ -77,6 +76,16 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->whereNumber('leave_detail')
         ->name('leave-requests.cancel');
 
+    // Employee self-service (every role, incl. Admin and HR): file and follow your own overtime requests
+    Route::apiResource('overtime-requests', OvertimeRequestController::class)
+        ->parameters(['overtime-requests' => 'overtime_detail'])
+        ->only(['index', 'store', 'show']);
+
+    // Cancel instead of delete: only while the request is still pending
+    Route::put('overtime-requests/{overtime_detail}/cancel', [OvertimeRequestController::class, 'cancel'])
+        ->whereNumber('overtime_detail')
+        ->name('overtime-requests.cancel');
+
     /*
     |----------------------------------------------------------------------
     | Admin AND HR (shared, unchanged): the policies check the role.
@@ -109,6 +118,19 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             ->whereNumber('leave_detail')->name('leave-details.disapprove');
         Route::put('leave-details/{leave_detail}/void', [LeaveDetailsControllerAdmin::class, 'void'])
             ->whereNumber('leave_detail')->name('leave-details.void');
+
+        // Overtime: Admin views all (read only). OvertimeDetailPolicy decides who may approve /
+        // disapprove / void (HR only, never your own request). No hard delete.
+        Route::apiResource('overtime-details', OvertimeDetailsControllerAdmin::class)
+            ->parameters(['overtime-details' => 'overtime_detail'])
+            ->only(['index', 'show']);
+
+        Route::put('overtime-details/{overtime_detail}/approve', [OvertimeDetailsControllerAdmin::class, 'approve'])
+            ->whereNumber('overtime_detail')->name('overtime-details.approve');
+        Route::put('overtime-details/{overtime_detail}/disapprove', [OvertimeDetailsControllerAdmin::class, 'disapprove'])
+            ->whereNumber('overtime_detail')->name('overtime-details.disapprove');
+        Route::put('overtime-details/{overtime_detail}/void', [OvertimeDetailsControllerAdmin::class, 'void'])
+            ->whereNumber('overtime_detail')->name('overtime-details.void');
     });
 
     /*
@@ -148,16 +170,6 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->whereNumber('schedule_batch')->name('schedule-batches.approve');
             Route::put('schedule-batches/{schedule_batch}/reject', [ScheduleBatchControllerAdmin::class, 'reject'])
                 ->whereNumber('schedule_batch')->name('schedule-batches.reject');
-
-            // Overtime: view all, request and cancel own.
-            // Fixed paths must be registered BEFORE the resource.
-            Route::get('overtime-details/mine', [OvertimeDetailsControllerAdmin::class, 'mine'])->name('overtime-details.mine');
-            Route::post('overtime-details', [OvertimeDetailsControllerAdmin::class, 'store'])->name('overtime-details.store');
-            Route::apiResource('overtime-details', OvertimeDetailsControllerAdmin::class)
-                ->parameters(['overtime-details' => 'overtime_detail'])
-                ->only(['index', 'show']);
-            Route::put('overtime-details/{overtime_detail}/cancel', [OvertimeDetailsControllerAdmin::class, 'cancel'])
-                ->whereNumber('overtime_detail')->name('overtime-details.cancel');
 
             // Personnel 201 files: every employee's documents
             Route::prefix('personnel-201-files')
@@ -259,23 +271,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::put('leave-details/{leave_detail}/void', [LeaveDetailsControllerHr::class, 'void'])
                 ->whereNumber('leave_detail')->name('leave-details.void');
 
-            // Overtime: same rules as leave. Own requests first, then the review routes.
-            // Fixed paths must be registered BEFORE the resource.
-            Route::get('overtime-details/mine', [OvertimeDetailsControllerHr::class, 'mine'])->name('overtime-details.mine');
-            Route::get('overtime-details/review-queue', [OvertimeDetailsControllerHr::class, 'reviewQueue'])
-                ->name('overtime-details.review-queue');
-            Route::post('overtime-details', [OvertimeDetailsControllerHr::class, 'store'])->name('overtime-details.store');
-            Route::apiResource('overtime-details', OvertimeDetailsControllerHr::class)
-                ->parameters(['overtime-details' => 'overtime_detail'])
-                ->only(['index', 'show']);
-            Route::put('overtime-details/{overtime_detail}/cancel', [OvertimeDetailsControllerHr::class, 'cancel'])
-                ->whereNumber('overtime_detail')->name('overtime-details.cancel');
-            Route::put('overtime-details/{overtime_detail}/approve', [OvertimeDetailsControllerHr::class, 'approve'])
-                ->whereNumber('overtime_detail')->name('overtime-details.approve');
-            Route::put('overtime-details/{overtime_detail}/disapprove', [OvertimeDetailsControllerHr::class, 'disapprove'])
-                ->whereNumber('overtime_detail')->name('overtime-details.disapprove');
-            Route::put('overtime-details/{overtime_detail}/void', [OvertimeDetailsControllerHr::class, 'void'])
-                ->whereNumber('overtime_detail')->name('overtime-details.void');
+            // Overtime: HR files their own through POST /overtime-requests and reviews everyone
+            // else's through /admin/overtime-details (approve / disapprove / void), like leave.
 
             // Scheduling: CRUD schedule templates
             Route::apiResource('schedules', ScheduleTemplateControllerHr::class)
