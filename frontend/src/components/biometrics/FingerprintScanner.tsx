@@ -13,6 +13,8 @@ interface Props {
   submitting?: boolean;
   /** Start waiting for a finger as soon as the reader is found (kiosk use). */
   autoStart?: boolean;
+  /** Kiosk use: called once, as soon as a finger is scanned (no button to press). Receives the base64 PNG. */
+  onCapture?: (probe: string) => void;
 }
 
 const helpText: Record<ReaderStatus, string> = {
@@ -26,9 +28,17 @@ const helpText: Record<ReaderStatus, string> = {
   capturing: 'Place your finger on the sensor, then lift it. The red light should be on.',
 };
 
-export default function FingerprintScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false, autoStart = false }: Props) {
+export default function FingerprintScanner({
+  required,
+  onSubmit,
+  submitLabel = 'Submit',
+  submitting = false,
+  autoStart = false,
+  onCapture,
+}: Props) {
   const { status, devices, captures, start, stop, retry } = useFingerprintReader();
   const autoStarted = useRef(false);
+  const captureSent = useRef(false);
 
   useEffect(() => {
     if (autoStart && status === 'ready' && !autoStarted.current) {
@@ -36,6 +46,19 @@ export default function FingerprintScanner({ required, onSubmit, submitLabel = '
       void start();
     }
   }, [autoStart, status, start]);
+
+  // Kiosk: send the first scan straight away, only once
+  useEffect(() => {
+    if (!onCapture) return;
+    if (captures.length === 0) {
+      captureSent.current = false;
+      return;
+    }
+    if (captures.length >= required && !captureSent.current) {
+      captureSent.current = true;
+      onCapture(captures[captures.length - 1].raw);
+    }
+  }, [captures, required, onCapture]);
 
   const agentState: StepState =
     status === 'loading' ? 'loading' : status === 'sdk-error' || status === 'no-agent' ? 'fail' : 'done';
@@ -94,14 +117,23 @@ export default function FingerprintScanner({ required, onSubmit, submitLabel = '
 
       {done ? (
         <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-          {onSubmit ? 'All scans captured.' : 'Your fingerprint reader is working.'}
+          {onCapture
+            ? 'Fingerprint scanned. Checking...'
+            : onSubmit
+              ? 'All scans captured.'
+              : 'Your fingerprint reader is working.'}
         </p>
       ) : (
         <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">{helpText[status]}</p>
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {status === 'capturing' && !done ? (
+        {onCapture ? (
+          // Kiosk: scanning starts by itself, so there is nothing to press unless the reader needs a nudge
+          status === 'ready' && !done && (
+            <Button onClick={() => void start()}>Start scanning</Button>
+          )
+        ) : status === 'capturing' && !done ? (
           <Button variant="secondary" onClick={() => void stop()}>
             Stop
           </Button>

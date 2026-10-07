@@ -1,5 +1,5 @@
 import axios, { isAxiosError } from 'axios';
-import type { AttendanceScanResult } from '../types/attendance';
+import type { AttendanceRequest, AttendanceScanResult } from '../types/attendance';
 import type { ApiResponse } from '../types/api';
 
 // The kiosk page is public, so it uses its own client: no login token is sent,
@@ -42,11 +42,11 @@ export function isKioskKeyRequired(error: unknown): boolean {
 type ScanResponse = ApiResponse<AttendanceScanResult>;
 
 export const attendanceService = {
-  // base64 PNG scan of one finger
-  scanFingerprint: async (probe: string) =>
-    (await kioskApi.post<ScanResponse>('/attendance/scan/fingerprint', { probe })).data,
+  // base64 PNG scan of one finger, for a check-in or a check-out
+  scanFingerprint: async (probe: string, action: AttendanceRequest) =>
+    (await kioskApi.post<ScanResponse>('/attendance/scan/fingerprint', { probe, action })).data,
 
-  // one face descriptor (128 numbers)
-  scanFace: async (descriptor: number[]) =>
-    (await kioskApi.post<ScanResponse>('/attendance/scan/face', { descriptor })).data,
+  // one face descriptor (128 numbers), for a check-in or a check-out
+  scanFace: async (descriptor: number[], action: AttendanceRequest) =>
+    (await kioskApi.post<ScanResponse>('/attendance/scan/face', { descriptor, action })).data,
 };

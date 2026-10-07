@@ -1,5 +1,14 @@
-import { AlertCircle, ArrowLeft, CheckCircle2, Clock, Fingerprint, Info, LogIn, LogOut, ScanFace } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Fingerprint,
+  Info,
+  LogIn,
+  LogOut,
+  ScanFace,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import Button from '../components/Button/Button';
@@ -9,7 +18,9 @@ import Tabs, { type TabItem } from '../components/Tabs/Tabs';
 import { getErrorMessage } from '../lib/getErrorMessage';
 import { attendanceService, isKioskKeyRequired, kioskKey } from '../services/attendanceService';
 import type { ApiResponse } from '../types/api';
-import type { AttendanceScanResult, AttendanceStatus } from '../types/attendance';
+import type { AttendanceRequest, AttendanceScanResult, AttendanceStatus } from '../types/attendance';
+
+const HOSPITAL_NAME = "Zamboanga Puericulture Maternity & Children's Hospital";
 
 type TabId = 'fingerprint' | 'face';
 
@@ -43,6 +54,8 @@ const statusStyles: Record<AttendanceStatus, string> = {
 
 // How long a result stays on screen before the kiosk is ready for the next person
 const NOTICE_MS = 10000;
+// After a failed scan, wait a moment before the scanner is ready again
+const RETRY_MS = 2500;
 
 function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice {
   if (!data.matched || !data.employee) {
@@ -50,9 +63,13 @@ function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice 
   }
   switch (data.action) {
     case 'time_in':
-      return { tone: 'success', title: 'Time in recorded', text: message, result: data };
+      return { tone: 'success', title: 'Check-in recorded', text: message, result: data };
     case 'time_out':
-      return { tone: 'success', title: 'Time out recorded', text: message, result: data };
+      return { tone: 'success', title: 'Check-out recorded', text: message, result: data };
+    case 'no_check_in':
+      return { tone: 'info', title: 'No check-in found', text: message, result: data };
+    case 'too_soon':
+      return { tone: 'info', title: 'Too soon to check out', text: message, result: data };
     default:
       return { tone: 'info', title: 'Already recorded', text: message, result: data };
   }
@@ -70,7 +87,6 @@ function useClock() {
 function NoticeCard({ notice }: { notice: Notice }) {
   const { result } = notice;
   const Icon = notice.tone === 'success' ? CheckCircle2 : notice.tone === 'info' ? Info : AlertCircle;
-  const ActionIcon = result?.action === 'time_out' ? LogOut : LogIn;
 
   return (
     <div className={`rounded-xl border p-5 ${toneStyles[notice.tone]}`} role="status">
@@ -88,13 +104,13 @@ function NoticeCard({ notice }: { notice: Notice }) {
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div>
                 <dt className="flex items-center gap-1 text-gray-500">
-                  <LogIn className="h-3.5 w-3.5" /> Time in
+                  <LogIn className="h-3.5 w-3.5" /> Check-in
                 </dt>
                 <dd className="font-medium text-gray-900">{result.attendance.time_in ?? '—'}</dd>
               </div>
               <div>
                 <dt className="flex items-center gap-1 text-gray-500">
-                  <LogOut className="h-3.5 w-3.5" /> Time out
+                  <LogOut className="h-3.5 w-3.5" /> Check-out
                 </dt>
                 <dd className="font-medium text-gray-900">{result.attendance.time_out ?? '—'}</dd>
               </div>
@@ -103,9 +119,8 @@ function NoticeCard({ notice }: { notice: Notice }) {
 
           {result.attendance?.status && (
             <span
-              className={`mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusStyles[result.attendance.status]}`}
+              className={`mt-3 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusStyles[result.attendance.status]}`}
             >
-              {result.action === 'time_in' || result.action === 'time_out' ? <ActionIcon className="h-3 w-3" /> : null}
               {result.attendance.status}
             </span>
           )}
@@ -117,16 +132,44 @@ function NoticeCard({ notice }: { notice: Notice }) {
   );
 }
 
-/** Public attendance kiosk: scan a fingerprint or a face to time in or time out. */
+const modeButtons: {
+  id: AttendanceRequest;
+  label: string;
+  hint: string;
+  icon: typeof LogIn;
+  idle: string;
+  active: string;
+}[] = [
+  {
+    id: 'time_in',
+    label: 'Check-In',
+    hint: 'Arriving for duty',
+    icon: LogIn,
+    idle: 'border-green-200 bg-white text-green-700 hover:bg-green-50',
+    active: 'border-green-600 bg-green-600 text-white shadow-md',
+  },
+  {
+    id: 'time_out',
+    label: 'Check-Out',
+    hint: 'Leaving duty',
+    icon: LogOut,
+    idle: 'border-red-200 bg-white text-red-700 hover:bg-red-50',
+    active: 'border-red-600 bg-red-600 text-white shadow-md',
+  },
+];
+
+/** Public attendance kiosk: pick Check-In or Check-Out, then scan a fingerprint or a face. */
 export default function AttendanceKiosk() {
   const now = useClock();
+  const [mode, setMode] = useState<AttendanceRequest | null>(null);
   const [tab, setTab] = useState<TabId>('fingerprint');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  // Changing this key gives the next person a fresh scanner
+  // Changing this key gives the next scan a fresh scanner
   const [scannerKey, setScannerKey] = useState(0);
   const [needKey, setNeedKey] = useState(false);
   const [keyInput, setKeyInput] = useState('');
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clear the result after a while
   useEffect(() => {
@@ -135,16 +178,41 @@ export default function AttendanceKiosk() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  // Do not leave a pending retry behind when the page is closed
+  useEffect(() => {
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
+  }, []);
+
+  function chooseMode(next: AttendanceRequest) {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    setNotice(null);
+    setMode(next);
+    setScannerKey((k) => k + 1);
+  }
+
   function changeTab(next: TabId) {
     setTab(next);
     setNotice(null);
+  }
+
+  function scheduleRescan() {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => setScannerKey((k) => k + 1), RETRY_MS);
   }
 
   async function submit(request: () => Promise<ApiResponse<AttendanceScanResult>>) {
     setBusy(true);
     setNotice(null);
     try {
-      setNotice(toNotice(await request()));
+      const response = await request();
+      setNotice(toNotice(response));
+      if (response.data.matched) {
+        // The employee was identified: go back to the two buttons for the next person
+        setMode(null);
+        return;
+      }
     } catch (err) {
       if (isKioskKeyRequired(err)) {
         setNeedKey(true);
@@ -154,7 +222,8 @@ export default function AttendanceKiosk() {
     } finally {
       setBusy(false);
     }
-    setScannerKey((k) => k + 1);
+    // Not recognised or an error: keep the chosen button and let the person scan again
+    scheduleRescan();
   }
 
   function saveKey(event: FormEvent<HTMLFormElement>) {
@@ -165,6 +234,8 @@ export default function AttendanceKiosk() {
     setNotice({ tone: 'info', title: 'Key saved', text: 'Please scan again.' });
     setScannerKey((k) => k + 1);
   }
+
+  const activeMode = modeButtons.find((m) => m.id === mode);
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8">
@@ -178,24 +249,43 @@ export default function AttendanceKiosk() {
         </Link>
 
         <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between gap-3 p-6 pb-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-red-600">
-                <Clock className="h-5 w-5" />
-              </span>
-              <div>
-                <h1 className="text-lg font-semibold tracking-tight">Attendance</h1>
-                <p className="text-sm text-gray-500">Scan to time in or time out.</p>
-              </div>
+          <div className="flex items-center gap-4 p-6 pb-4">
+            <img src="/logo.jpg" alt="" className="h-16 w-16 shrink-0 object-contain" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase leading-snug tracking-wide text-red-700">{HOSPITAL_NAME}</p>
+              <h1 className="mt-1 text-lg font-semibold tracking-tight">Official Attendance</h1>
             </div>
-            <div className="text-right">
-              <p className="text-xl font-semibold tabular-nums text-gray-900">
-                {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-              </p>
-              <p className="text-xs text-gray-500">
-                {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-              </p>
-            </div>
+          </div>
+
+          <div className="mx-6 mb-4 flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3">
+            <p className="text-sm text-gray-500">
+              {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+            </p>
+            <p className="text-xl font-semibold tabular-nums text-gray-900">
+              {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </p>
+          </div>
+
+          {/* Step 1: what do you want to do? */}
+          <div className="grid grid-cols-2 gap-3 px-6 pb-5">
+            {modeButtons.map((m) => {
+              const selected = m.id === mode;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => chooseMode(m.id)}
+                  aria-pressed={selected}
+                  className={`flex flex-col items-center gap-1 rounded-xl border-2 px-4 py-4 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/20 ${
+                    selected ? m.active : m.idle
+                  }`}
+                >
+                  <m.icon className="h-6 w-6" />
+                  <span className="text-lg font-semibold">{m.label}</span>
+                  <span className={`text-xs ${selected ? 'text-white/80' : 'text-gray-500'}`}>{m.hint}</span>
+                </button>
+              );
+            })}
           </div>
 
           <Tabs tabs={tabs} active={tab} onChange={changeTab} />
@@ -222,24 +312,45 @@ export default function AttendanceKiosk() {
               </form>
             )}
 
-            {tab === 'fingerprint' ? (
-              <FingerprintScanner
-                key={`fp-${scannerKey}`}
-                required={1}
-                autoStart
-                submitLabel="Record attendance"
-                submitting={busy}
-                onSubmit={([probe]) => void submit(() => attendanceService.scanFingerprint(probe))}
-              />
+            {mode === null ? (
+              <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-gray-200 bg-gray-50 px-5 py-10 text-center">
+                {tab === 'fingerprint' ? (
+                  <Fingerprint className="h-12 w-12 text-gray-300" />
+                ) : (
+                  <ScanFace className="h-12 w-12 text-gray-300" />
+                )}
+                <p className="text-sm font-medium text-gray-700">Step 1: press Check-In or Check-Out.</p>
+                <p className="text-sm text-gray-500">
+                  Step 2: {tab === 'fingerprint' ? 'place your finger on the reader.' : 'look at the camera.'}
+                </p>
+              </div>
             ) : (
-              <FaceScanner
-                key={`face-${scannerKey}`}
-                required={1}
-                autoStart
-                submitLabel="Record attendance"
-                submitting={busy}
-                onSubmit={([descriptor]) => void submit(() => attendanceService.scanFace(descriptor))}
-              />
+              <>
+                <p
+                  className={`mb-4 rounded-lg px-3 py-2 text-center text-sm font-semibold ${
+                    mode === 'time_in' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+                  }`}
+                >
+                  {activeMode?.label}: {tab === 'fingerprint' ? 'scan your fingerprint now.' : 'look at the camera now.'}
+                </p>
+                {tab === 'fingerprint' ? (
+                  <FingerprintScanner
+                    key={`fp-${scannerKey}`}
+                    required={1}
+                    autoStart
+                    submitting={busy}
+                    onCapture={(probe) => void submit(() => attendanceService.scanFingerprint(probe, mode))}
+                  />
+                ) : (
+                  <FaceScanner
+                    key={`face-${scannerKey}`}
+                    required={1}
+                    autoStart
+                    submitting={busy}
+                    onCapture={(descriptor) => void submit(() => attendanceService.scanFace(descriptor, mode))}
+                  />
+                )}
+              </>
             )}
 
             <div className="mt-5" aria-live="polite">

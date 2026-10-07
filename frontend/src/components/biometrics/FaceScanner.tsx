@@ -13,16 +13,32 @@ interface Props {
   submitting?: boolean;
   /** Turn the camera on as soon as the scanner appears (kiosk use). */
   autoStart?: boolean;
+  /** Kiosk use: the camera looks for a face by itself and calls this once when it finds one. */
+  onCapture?: (descriptor: number[]) => void;
 }
 
 const poseHints = ['Look straight at the camera.', 'Turn your head slightly to the left.', 'Turn your head slightly to the right.'];
 
-export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false, autoStart = false }: Props) {
+export default function FaceScanner({
+  required,
+  onSubmit,
+  submitLabel = 'Submit',
+  submitting = false,
+  autoStart = false,
+  onCapture,
+}: Props) {
   const { videoRef, status, error, start, stop, captureDescriptor } = useFaceRecognition();
   const [descriptors, setDescriptors] = useState<number[][]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const autoStarted = useRef(false);
+  const onCaptureRef = useRef(onCapture);
+  const captureSent = useRef(false);
+  const autoScan = onCapture !== undefined;
+
+  useEffect(() => {
+    onCaptureRef.current = onCapture;
+  });
 
   useEffect(() => {
     if (autoStart && !autoStarted.current) {
@@ -30,6 +46,36 @@ export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit'
       void start();
     }
   }, [autoStart, start]);
+
+  // Kiosk: keep looking for a face while the camera is on, send the first one found, only once
+  useEffect(() => {
+    if (!autoScan || status !== 'ready') return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const look = async () => {
+      if (cancelled || captureSent.current) return;
+      try {
+        const descriptor = await captureDescriptor();
+        if (cancelled) return;
+        if (descriptor) {
+          captureSent.current = true;
+          setDescriptors([descriptor]);
+          onCaptureRef.current?.(descriptor);
+          return;
+        }
+      } catch {
+        // could not read this frame, try the next one
+      }
+      timer = setTimeout(() => void look(), 700);
+    };
+
+    timer = setTimeout(() => void look(), 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [autoScan, status, captureDescriptor]);
 
   const cameraState: StepState = status === 'loading' ? 'loading' : status === 'ready' ? 'done' : status === 'error' ? 'fail' : 'pending';
   const done = descriptors.length >= required;
@@ -103,7 +149,15 @@ export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit'
         <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">{message}</p>
       ) : done ? (
         <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-          {onSubmit ? 'All captures taken.' : 'Your camera and face recognition are working.'}
+          {onCapture ? 'Face scanned. Checking...' : onSubmit ? 'All captures taken.' : 'Your camera and face recognition are working.'}
+        </p>
+      ) : onCapture ? (
+        <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
+          {status === 'ready'
+            ? 'Look at the camera. Your face is scanned automatically.'
+            : status === 'loading'
+              ? 'Starting the camera...'
+              : 'Press "Start camera" to begin.'}
         </p>
       ) : (
         <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
@@ -113,6 +167,7 @@ export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit'
 
       <div className="mt-4 flex flex-wrap gap-2">
         {status === 'ready' ? (
+          onCapture ? null : (
           <>
             <Button onClick={() => void handleCapture()} loading={busy} disabled={done && !!onSubmit}>
               Capture face
@@ -121,12 +176,13 @@ export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit'
               Stop camera
             </Button>
           </>
+          )
         ) : (
           <Button onClick={() => void start()} loading={status === 'loading'}>
             Start camera
           </Button>
         )}
-        {descriptors.length > 0 && (
+        {descriptors.length > 0 && !onCapture && (
           <Button variant="secondary" onClick={handleReset}>
             Start over
           </Button>

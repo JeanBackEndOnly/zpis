@@ -17,10 +17,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Attendance kiosk: an employee scans a fingerprint or a face to time in / time out.
+ * Attendance kiosk: an employee presses Check-In or Check-Out, then scans a fingerprint or a face.
  *
- * The first scan of the day is the time in. A later scan (after the minimum wait)
- * is the time out. Everything else is ignored, so nobody can be double counted.
+ * The kiosk sends the chosen button as "action" (time_in or time_out):
+ *  - time_in: saved only if there is no attendance row yet today.
+ *  - time_out: needs a check-in today, and the minimum wait must have passed.
+ * Without "action" the old automatic behaviour is used (first scan = time in, later scan = time out).
+ * Everything else is ignored, so nobody can be double counted.
  * The time always comes from the server clock, never from the browser.
  *
  * Error messages stay generic because this endpoint is public; details go to the log.
@@ -35,6 +38,7 @@ class AttendanceKioskController extends Controller
         $data = $request->validate([
             'descriptor'   => ['required', 'array', 'size:128'],
             'descriptor.*' => ['required', 'numeric', 'between:-5,5'],
+            'action'       => ['nullable', 'in:time_in,time_out'],
         ]);
 
         try {
@@ -51,7 +55,7 @@ class AttendanceKioskController extends Controller
 
             $score = max(0, min(100, (int) round((1 - $match['distance']) * 100)));
 
-            return $this->record($match['user'], Attendance::METHOD_FACE, $score);
+            return $this->record($match['user'], Attendance::METHOD_FACE, $score, $data['action'] ?? null);
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
@@ -70,7 +74,8 @@ class AttendanceKioskController extends Controller
         }
 
         $data = $request->validate([
-            'probe' => ['required', 'string', 'regex:/^[A-Za-z0-9+\/=]+$/', 'max:800000'],
+            'probe'  => ['required', 'string', 'regex:/^[A-Za-z0-9+\/=]+$/', 'max:800000'],
+            'action' => ['nullable', 'in:time_in,time_out'],
         ]);
 
         try {
@@ -88,7 +93,7 @@ class AttendanceKioskController extends Controller
 
             $score = $match['score'] !== null ? (int) round($match['score']) : null;
 
-            return $this->record($user, Attendance::METHOD_FINGERPRINT, $score);
+            return $this->record($user, Attendance::METHOD_FINGERPRINT, $score, $data['action'] ?? null);
         } catch (ConnectionException $e) {
             Log::error('Attendance kiosk: fingerprint matcher unreachable: ' . $e->getMessage(), ['exception' => $e]);
 
@@ -119,7 +124,7 @@ class AttendanceKioskController extends Controller
     /**
      * Save the time in or time out for the identified employee.
      */
-    private function record(User $user, string $method, ?int $score): JsonResponse
+    private function record(User $user, string $method, ?int $score, ?string $requested = null): JsonResponse
     {
         $employee = EmployeeInformation::where('user_id', $user->id)->first();
 
@@ -144,15 +149,20 @@ class AttendanceKioskController extends Controller
             ->first()
             ?->schedule_template;
 
-        $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes) {
+        $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested) {
             $row = Attendance::where('employee_id', $employee->id)
                 ->whereDate('date', $today)
                 ->orderByDesc('id')
                 ->lockForUpdate()
                 ->first();
 
-            // First scan of the day: time in
+            // No attendance yet today
             if ($row === null) {
+                // Check-Out pressed, but nobody checked in
+                if ($requested === 'time_out') {
+                    return 'no_check_in';
+                }
+
                 $late = $template !== null
                     && $now->greaterThan(Carbon::parse($template->schedule_from)->addMinutes($graceMinutes));
 
@@ -167,6 +177,11 @@ class AttendanceKioskController extends Controller
                 return 'time_in';
             }
 
+            // Check-In pressed, but there is already a record today
+            if ($requested === 'time_in') {
+                return $row->time_out !== null ? 'already_done' : 'already_in';
+            }
+
             // Already timed out today: nothing more to record
             if ($row->time_out !== null) {
                 return 'already_done';
@@ -175,7 +190,7 @@ class AttendanceKioskController extends Controller
             // Scanned again too soon after the time in: ignore it
             $timeIn = Carbon::parse($today . ' ' . $row->time_in);
             if ($timeIn->diffInMinutes($now, false) < $waitMinutes) {
-                return 'already_in';
+                return $requested === 'time_out' ? 'too_soon' : 'already_in';
             }
 
             // Time out. Leaving before the end of the schedule counts as undertime (unless already late).
@@ -201,9 +216,13 @@ class AttendanceKioskController extends Controller
         $label = fn (?string $time) => $time !== null ? Carbon::parse($time)->format('h:i A') : null;
 
         $message = match ($action) {
-            'time_in' => 'Time in recorded.',
-            'time_out' => 'Time out recorded.',
-            'already_in' => 'You already timed in at ' . $label($row->time_in) . '. Scan again in ' . $waitMinutes . ' minutes or later to time out.',
+            'time_in' => 'Check-in recorded.',
+            'time_out' => 'Check-out recorded.',
+            'already_in' => $requested === 'time_in'
+                ? 'You already checked in today at ' . $label($row?->time_in) . '.'
+                : 'You already timed in at ' . $label($row?->time_in) . '. Scan again in ' . $waitMinutes . ' minutes or later to time out.',
+            'too_soon' => 'You checked in at ' . $label($row?->time_in) . '. Please wait at least ' . $waitMinutes . ' minutes before checking out.',
+            'no_check_in' => 'No check-in found for today. Please press Check-In first.',
             'already_done' => 'Your attendance for today is already complete.',
         };
 
@@ -219,7 +238,7 @@ class AttendanceKioskController extends Controller
                     'full_name' => $user->full_name,
                     'employment_id' => $employee->employment_id,
                 ],
-                'attendance' => [
+                'attendance' => $row === null ? null : [
                     'date' => $row->date,
                     'time_in' => $label($row->time_in),
                     'time_out' => $label($row->time_out),
