@@ -22,6 +22,7 @@ import AttendanceKiosk from './pages/AttendanceKiosk';
 import Attendance from './pages/admin/Attendance';
 import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
+import MyPersonnelFile from './pages/admin/MyPersonnelFile';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
@@ -48,7 +49,7 @@ export default function App() {
             <Route path="/attendance" element={<AttendanceKiosk />} />
             <Route path="/biometric-test" element={<Navigate to="/attendance" replace />} />
             <Route path="/fingerprint-test" element={<Navigate to="/attendance" replace />} />
-
+            
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Home />} />
               <Route path="/leave" element={<MyLeave />} />
@@ -64,6 +65,7 @@ export default function App() {
                 {/* Admin only (HR pages are added as each module is opened to HR) */}
                 <Route element={<RequireAuth roles={['admin']} />}>
                   <Route path="employees/:id" element={<EmployeeProfile />} />
+                  <Route path="my-201-file" element={<MyPersonnelFile />} />
                   <Route path="personnel-201-files" element={<Personnel201Files />} />
                   <Route path="personnel-201-files/:id" element={<EmployeeFiles />} />
                   <Route path="departments" element={<Departments />} />

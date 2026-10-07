@@ -74,6 +74,38 @@ class Personnel201FilesController extends Controller
         }
     }
 
+        /**
+     * GET /admin/personnel-201-files/me
+     * The signed-in admin's own employee record, so they can open and manage their own 201 file.
+     */
+    public function mine(Request $request): JsonResponse
+    {
+        try {
+            $this->authorize('viewAny', Personnel201File::class);
+
+            $employee = EmployeeInformation::query()
+                ->where('user_id', $request->user()->id)
+                ->first(['id']);
+
+            if (! $employee) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Your Employment Details are not set up yet. Save them from your employee profile first.',
+                ], 404);
+            }
+
+            return response()->json([
+                'status'  => 1,
+                'message' => 'Your 201 file was found.',
+                'data'    => ['id' => $employee->id],
+            ]);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
+        } catch (\Throwable $e) {
+            return $this->serverError($e);
+        }
+    }
+
     /**
      * GET /admin/personnel-201-files/employee/{employee_information}
      * One employee and all the documents in their 201 file.

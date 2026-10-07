@@ -18,6 +18,10 @@ export const personnelFileService = {
   employees: async (params: Record<string, string | number | undefined> = {}) =>
     (await api.get<ApiResponse<PaginatedResponse<PersonnelEmployee>>>('/admin/personnel-201-files', { params })).data,
 
+    // The signed-in admin's own employee record (id = employee_information id)
+  mine: async () =>
+    (await api.get<ApiResponse<{ id: number }>>('/admin/personnel-201-files/me')).data,
+  
   get: async (employeeId: number) =>
     (await api.get<ApiResponse<PersonnelEmployeeFiles>>(`/admin/personnel-201-files/employee/${employeeId}`)).data,
 

@@ -108,6 +108,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->name('personnel-201-files.')
                 ->group(function () {
                     Route::get('/', [Personnel201FilesController::class, 'index'])->name('index');
+                    Route::get('me', [Personnel201FilesController::class, 'mine'])->name('mine');
                     Route::get('employee/{employee_information}', [Personnel201FilesController::class, 'show'])
                         ->whereNumber('employee_information')->name('show');
                     Route::post('employee/{employee_information}', [Personnel201FilesController::class, 'store'])
@@ -120,6 +121,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                         ->whereNumber('personnel_file')->name('destroy');
                 });
 
+            // Fixed paths must be registered BEFORE the resource, otherwise
+            // "roster" / "employees" / "export" are treated as {employee_schedule} ids
             // Fixed paths must be registered BEFORE the resource, otherwise
             // "roster" / "employees" / "export" are treated as {employee_schedule} ids
             Route::get('employee-schedules/employees', [EmployeeScheduleController::class, 'employees']);

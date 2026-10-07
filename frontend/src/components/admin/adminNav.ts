@@ -37,6 +37,7 @@ export const adminNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/admin', end: true },
   { label: 'Employees', icon: Users, to: '/admin/employees', roles: ['admin', 'hr'] },
   { label: 'Biometric Verify', icon: Fingerprint, to: '/admin/biometric-verify', roles: ['admin', 'hr'] },
+  { label: 'My 201 File', icon: FolderOpen, to: '/admin/my-201-file' },
   { label: 'Personnel 201 Files', icon: FolderOpen, to: '/admin/personnel-201-files' },
   {
     label: 'System Management',
