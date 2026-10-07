@@ -2,12 +2,13 @@ import { ArrowRight, Fingerprint } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import LoginForm from '../features/auth/LoginForm';
 import { useAuth } from '../features/auth/useAuth';
+import { homePathForRole } from '../lib/homePath';
 
 const HOSPITAL_NAME = "Zamboanga Puericulture Maternity & Children's Hospital";
 
 export default function Login() {
   const { user } = useAuth();
-  if (user) return <Navigate to={['admin', 'hr'].includes(user.user_role) ? '/admin' : '/'} replace />;
+  if (user) return <Navigate to={homePathForRole(user.user_role)} replace />;
 
   return (
     <div className="flex min-h-screen flex-col">

@@ -1,0 +1,39 @@
+import { CalendarClock, CalendarDays, Clock, FolderOpen, LayoutDashboard, Megaphone, UserCog } from 'lucide-react';
+import type { NavItem } from '../admin/adminNav';
+
+/** Sidebar for the Head role (Role-Permission Matrix). */
+export const headNav: NavItem[] = [
+  { label: 'Dashboard', icon: LayoutDashboard, to: '/head', end: true },
+  { label: 'Scheduling', icon: CalendarClock, to: '/head/schedule-requests' },
+  {
+    label: 'Leave Management',
+    icon: CalendarDays,
+    children: [
+      { label: 'My Leave', to: '/head/my-leave' },
+      { label: 'Endorse Leave', to: '/head/leave-endorsements' },
+    ],
+  },
+  {
+    label: 'Overtime',
+    icon: Clock,
+    children: [
+      { label: 'My Overtime', to: '/head/my-overtime' },
+      { label: 'Endorse Overtime', to: '/head/overtime-endorsements' },
+    ],
+  },
+  { label: 'My 201 File', icon: FolderOpen, to: '/head/my-201-file' },
+  { label: 'Announcements', icon: Megaphone, to: '/head/announcements' },
+  { label: 'Account Settings', icon: UserCog, to: '/head/account-settings' },
+];
+
+/** Every Head page (all "coming soon" for now). Replace an entry with a real page when it is built. */
+export const headPages: { path: string; title: string }[] = [
+  { path: 'schedule-requests', title: 'Schedule Requests' },
+  { path: 'my-leave', title: 'My Leave' },
+  { path: 'leave-endorsements', title: 'Endorse Leave' },
+  { path: 'my-overtime', title: 'My Overtime' },
+  { path: 'overtime-endorsements', title: 'Endorse Overtime' },
+  { path: 'my-201-file', title: 'My 201 File' },
+  { path: 'announcements', title: 'Announcements' },
+  { path: 'account-settings', title: 'Account Settings' },
+];

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import Button from '../../components/Button/Button';
 import FormField from '../../components/FormField/FormField';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
+import { homePathForRole } from '../../lib/homePath';
 import type { ValidationErrors } from '../../types/api';
 import { useAuth } from './useAuth';
 
@@ -28,7 +29,7 @@ export default function LoginForm() {
     try {
       const user = await login(email, password);
       const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
-      navigate(from ?? (['admin', 'hr'].includes(user.user_role) ? '/admin' : '/'), { replace: true });
+      navigate(from ?? homePathForRole(user.user_role), { replace: true });
     } catch (err) {
       const validation = getValidationErrors(err);
       if (Object.keys(validation).length) setFieldErrors(validation);

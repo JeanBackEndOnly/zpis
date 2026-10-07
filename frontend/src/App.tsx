@@ -1,5 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AdminLayout from './components/admin/AdminLayout';
+import EmployeeLayout from './components/employee/EmployeeLayout';
+import { employeePages } from './components/employee/employeeNav';
+import HeadLayout from './components/head/HeadLayout';
+import { headPages } from './components/head/headNav';
 import HrLayout from './components/hr/HrLayout';
 import { hrPages } from './components/hr/hrNav';
 import { ToastProvider } from './components/Toast/ToastProvider';
@@ -91,6 +95,26 @@ export default function App() {
               <Route path="/hr" element={<HrLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
                 {hrPages.map((page) => (
+                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                ))}
+              </Route>
+            </Route>
+
+            {/* Head panel (all pages are coming soon for now) */}
+            <Route element={<RequireAuth roles={['head']} />}>
+              <Route path="/head" element={<HeadLayout />}>
+                <Route index element={<ComingSoon title="Dashboard" />} />
+                {headPages.map((page) => (
+                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                ))}
+              </Route>
+            </Route>
+
+            {/* Employee portal (all pages are coming soon for now) */}
+            <Route element={<RequireAuth roles={['employee']} />}>
+              <Route path="/employee" element={<EmployeeLayout />}>
+                <Route index element={<ComingSoon title="Dashboard" />} />
+                {employeePages.map((page) => (
                   <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                 ))}
               </Route>

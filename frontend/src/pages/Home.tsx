@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Button from '../components/Button/Button';
 import { useAuth } from '../features/auth/useAuth';
+import { homePathForRole } from '../lib/homePath';
 import type { UserRole } from '../types/user';
 
 const HOSPITAL_NAME = "Zamboanga Puericulture Maternity & Children's Hospital";
@@ -15,17 +16,24 @@ const roleLabels: Record<UserRole, string> = {
   employee: 'Employee',
 };
 
+const panelLabels: Partial<Record<UserRole, string>> = {
+  admin: 'Continue to admin panel',
+  hr: 'Continue to HR panel',
+  head: 'Continue to Head panel',
+  employee: 'Continue to Employee portal',
+};
+
 export default function Home() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
 
   const role = user?.user_role;
-  const isStaffPanelUser = role === 'admin' || role === 'hr';
+  // Admin, HR, Head and Employee each have their own panel
+  const hasPanel = role === 'admin' || role === 'hr' || role === 'head' || role === 'employee';
 
-  // Admin and HR manage their own leave inside their panel (Leave Management).
-  // Every other role has no panel, so this page is their way into "My leave requests".
-  const showMyLeave = !!role && !isStaffPanelUser;
+  // Payroll has no panel yet, so this page is its way into "My leave requests".
+  const showMyLeave = role === 'payroll';
 
   async function handleLogout() {
     if (signingOut) return;
@@ -64,13 +72,13 @@ export default function Home() {
             </div>
 
             <div className="mt-8 flex flex-col gap-3">
-              {isStaffPanelUser && (
+              {hasPanel && (
                 <Link
-                  to={role === 'hr' ? '/hr' : '/admin'}
+                  to={homePathForRole(role)}
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
                 >
                   <LayoutDashboard className="h-4 w-4" />
-                  {role === 'hr' ? 'Continue to HR panel' : 'Continue to admin panel'}
+                  {panelLabels[role]}
                 </Link>
               )}
 
