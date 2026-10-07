@@ -120,16 +120,15 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                         ->whereNumber('personnel_file')->name('destroy');
                 });
 
+            // Fixed paths must be registered BEFORE the resource, otherwise
+            // "roster" / "employees" / "export" are treated as {employee_schedule} ids
             Route::get('employee-schedules/employees', [EmployeeScheduleController::class, 'employees']);
+            Route::get('employee-schedules/roster', [EmployeeScheduleController::class, 'roster']);
             Route::get('employee-schedules/export', [EmployeeScheduleController::class, 'export']);
 
             Route::apiResource('employee-schedules', EmployeeScheduleController::class)
                 ->parameters(['employee-schedules' => 'employee_schedule'])
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
-
-            Route::get('employee-schedules/employees', [EmployeeScheduleController::class, 'employees']);
-            Route::get('employee-schedules/roster', [EmployeeScheduleController::class, 'roster']);
-            Route::get('employee-schedules/export', [EmployeeScheduleController::class, 'export']);
 
             // Employee profile page: one GET loads everything, one PUT per tab
             Route::prefix('employees/{user}')
