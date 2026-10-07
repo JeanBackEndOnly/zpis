@@ -36,10 +36,16 @@ return Application::configure(basePath: dirname(__DIR__))
         RateLimiter::for('admin', function (Request $request) {
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
+
+        // HR routes: 120 requests per minute per user
+        RateLimiter::for('hr', function (Request $request) {
+            return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
+        });
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
+            'hr' => \App\Http\Middleware\HrMiddleware::class,
             'kiosk' => \App\Http\Middleware\KioskKey::class,
         ]);
     })

@@ -2,7 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
-import { navForRole } from './adminNav';
+import { navForRole, type NavItem } from './adminNav';
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
@@ -14,10 +14,17 @@ const childClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'bg-red-50 font-medium text-red-600' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'
   }`;
 
-export default function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+export default function SidebarNav({
+  onNavigate,
+  items: itemsProp,
+}: {
+  onNavigate?: () => void;
+  /** Custom menu (used by the HR panel). Defaults to the menu for the logged-in role. */
+  items?: NavItem[];
+}) {
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const items = navForRole(user?.user_role);
+  const items = itemsProp ?? navForRole(user?.user_role);
   // Until the user toggles a group, it is open only when one of its pages is active
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
 

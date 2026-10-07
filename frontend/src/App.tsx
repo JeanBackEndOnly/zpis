@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AdminLayout from './components/admin/AdminLayout';
+import HrLayout from './components/hr/HrLayout';
+import { hrPages } from './components/hr/hrNav';
 import { ToastProvider } from './components/Toast/ToastProvider';
 import { AuthProvider } from './features/auth/AuthProvider';
 import RequireAuth from './features/auth/RequireAuth';
@@ -34,10 +36,10 @@ const comingSoon = [
   { path: 'account-settings', title: 'Account Settings' },
 ];
 
-// HR has no dashboard yet, so it lands on the Employees page
+// HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
   const { user } = useAuth();
-  return user?.user_role === 'hr' ? <Navigate to="/admin/employees" replace /> : <Dashboard />;
+  return user?.user_role === 'hr' ? <Navigate to="/hr" replace /> : <Dashboard />;
 }
 
 export default function App() {
@@ -81,6 +83,16 @@ export default function App() {
                     <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                   ))}
                 </Route>
+              </Route>
+            </Route>
+
+            {/* HR panel (all pages are coming soon for now) */}
+            <Route element={<RequireAuth roles={['hr']} />}>
+              <Route path="/hr" element={<HrLayout />}>
+                <Route index element={<ComingSoon title="Dashboard" />} />
+                {hrPages.map((page) => (
+                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                ))}
               </Route>
             </Route>
 
