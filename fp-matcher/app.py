@@ -11,6 +11,8 @@ Settings (environment variables, all optional):
   PORT                 default 5000
 """
 import base64
+import hmac
+import logging
 import os
 
 import cv2
@@ -18,6 +20,8 @@ import numpy as np
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
+log = logging.getLogger("fp-matcher")
+logging.basicConfig(level=logging.INFO)
 
 TOKEN = os.environ.get("MATCHER_TOKEN", "").strip()
 MIN_INLIERS = int(os.environ.get("MIN_INLIERS", "15"))
@@ -28,14 +32,27 @@ _clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
 _matcher = cv2.BFMatcher(cv2.NORM_L2)
 
 
+def decode_b64(value):
+    """Tolerant base64 decode: accepts data: URLs, base64url, whitespace and missing '=' padding."""
+    if not isinstance(value, str):
+        raise ValueError("not a string")
+    if value.startswith("data:"):
+        value = value.split(",", 1)[-1]
+    value = "".join(value.split()).replace("-", "+").replace("_", "/")
+    value += "=" * (-len(value) % 4)
+    return base64.b64decode(value)
+
+
 def extract(b64_png):
     """base64 PNG -> (keypoints, descriptors) or None if the image is unusable."""
     try:
-        raw = base64.b64decode(b64_png, validate=False)
+        raw = decode_b64(b64_png)
         img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_GRAYSCALE)
-    except Exception:
+    except Exception as exc:
+        log.warning("could not decode image: %s", exc)
         return None
     if img is None or min(img.shape) < 32:
+        log.warning("image is empty or too small")
         return None
 
     # normalise size and contrast so different scans are comparable
@@ -53,13 +70,19 @@ def inliers(a, b):
     """Number of keypoints that agree on one rotation/shift/scale between two prints."""
     kp1, d1 = a
     kp2, d2 = b
-    pairs = _matcher.knnMatch(d1, d2, k=2)
+    try:
+        pairs = _matcher.knnMatch(d1, d2, k=2)
+    except cv2.error:
+        return 0
     good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
     if len(good) < 8:
         return 0
     src = np.float32([kp1[m.queryIdx].pt for m in good])
     dst = np.float32([kp2[m.trainIdx].pt for m in good])
-    matrix, mask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=6.0)
+    try:
+        matrix, mask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=6.0)
+    except cv2.error:
+        return 0
     return int(mask.sum()) if mask is not None else 0
 
 
@@ -70,7 +93,8 @@ def health():
 
 @app.post("/identify")
 def identify():
-    if TOKEN and request.headers.get("Authorization", "") != f"Bearer {TOKEN}":
+    if TOKEN and not hmac.compare_digest(request.headers.get("Authorization", ""), f"Bearer {TOKEN}"):
+        log.warning("rejected request: wrong or missing bearer token")
         return jsonify(error="unauthorized"), 401
 
     body = request.get_json(silent=True) or {}
@@ -88,6 +112,7 @@ def identify():
             if n > best:
                 best_id, best = cand.get("id"), n
 
+    log.info("identify: best_inliers=%s (need %s)", best, MIN_INLIERS)
     if best_id is None or best < MIN_INLIERS:
         return jsonify(matched=False, best_inliers=best)
 

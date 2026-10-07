@@ -1,5 +1,5 @@
 import { ScanFace } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFaceRecognition } from '../../features/face/useFaceRecognition';
 import Button from '../Button/Button';
 import ScanSteps, { type ScanStep, type StepState } from './ScanSteps';
@@ -11,15 +11,25 @@ interface Props {
   onSubmit?: (descriptors: number[][]) => void;
   submitLabel?: string;
   submitting?: boolean;
+  /** Turn the camera on as soon as the scanner appears (kiosk use). */
+  autoStart?: boolean;
 }
 
 const poseHints = ['Look straight at the camera.', 'Turn your head slightly to the left.', 'Turn your head slightly to the right.'];
 
-export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false }: Props) {
+export default function FaceScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false, autoStart = false }: Props) {
   const { videoRef, status, error, start, stop, captureDescriptor } = useFaceRecognition();
   const [descriptors, setDescriptors] = useState<number[][]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const autoStarted = useRef(false);
+
+  useEffect(() => {
+    if (autoStart && !autoStarted.current) {
+      autoStarted.current = true;
+      void start();
+    }
+  }, [autoStart, start]);
 
   const cameraState: StepState = status === 'loading' ? 'loading' : status === 'ready' ? 'done' : status === 'error' ? 'fail' : 'pending';
   const done = descriptors.length >= required;

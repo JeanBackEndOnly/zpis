@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\LeaveDetailsController;
 use App\Http\Controllers\Admin\Personnel201FilesController;
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\BiometricController;
+use App\Http\Controllers\AttendanceKioskController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\Admin\AnnouncementController;
@@ -20,6 +21,16 @@ use Illuminate\Support\Facades\Route;
 // Public routes (strict limit to block brute-force login attempts)
 Route::post('/login', [AuthenticationController::class, 'login'])
     ->middleware('throttle:login');
+
+// Attendance kiosk (public page): scan a fingerprint or a face to time in / time out
+Route::middleware(['kiosk', 'throttle:attendance'])
+    ->prefix('attendance')
+    ->group(function () {
+        Route::post('scan/fingerprint', [AttendanceKioskController::class, 'scanFingerprint'])
+            ->name('attendance.scan.fingerprint');
+        Route::post('scan/face', [AttendanceKioskController::class, 'scanFace'])
+            ->name('attendance.scan.face');
+    });
 
 // Protected routes (require a valid Sanctum token)
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {

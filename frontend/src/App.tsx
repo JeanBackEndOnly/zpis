@@ -18,7 +18,7 @@ import Positions from './pages/admin/Positions';
 import ScheduleTemplates from './pages/admin/ScheduleTemplates';
 import UnitSections from './pages/admin/UnitSections';
 import EmployeeFiles from './pages/admin/EmployeeFiles';
-import BiometricTest from './pages/BiometricTest';
+import AttendanceKiosk from './pages/AttendanceKiosk';
 import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
 
@@ -44,8 +44,9 @@ export default function App() {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route path="/biometric-test" element={<BiometricTest />} />
-            <Route path="/fingerprint-test" element={<Navigate to="/biometric-test" replace />} />
+            <Route path="/attendance" element={<AttendanceKiosk />} />
+            <Route path="/biometric-test" element={<Navigate to="/attendance" replace />} />
+            <Route path="/fingerprint-test" element={<Navigate to="/attendance" replace />} />
 
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Home />} />

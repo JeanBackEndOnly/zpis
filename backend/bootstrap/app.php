@@ -27,6 +27,11 @@ return Application::configure(basePath: dirname(__DIR__))
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Attendance kiosk (public): 30 scans per minute per IP, matching is CPU heavy
+        RateLimiter::for('attendance', function (Request $request) {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
         // Admin routes: 120 requests per minute per user
         RateLimiter::for('admin', function (Request $request) {
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
@@ -35,6 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
+            'kiosk' => \App\Http\Middleware\KioskKey::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

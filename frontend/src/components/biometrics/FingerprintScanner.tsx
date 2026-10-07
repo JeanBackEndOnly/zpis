@@ -1,4 +1,5 @@
 import { Fingerprint } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useFingerprintReader, type ReaderStatus } from '../../features/fingerprint/useFingerprintReader';
 import Button from '../Button/Button';
 import ScanSteps, { type ScanStep, type StepState } from './ScanSteps';
@@ -10,6 +11,8 @@ interface Props {
   onSubmit?: (samples: string[]) => void;
   submitLabel?: string;
   submitting?: boolean;
+  /** Start waiting for a finger as soon as the reader is found (kiosk use). */
+  autoStart?: boolean;
 }
 
 const helpText: Record<ReaderStatus, string> = {
@@ -23,8 +26,16 @@ const helpText: Record<ReaderStatus, string> = {
   capturing: 'Place your finger on the sensor, then lift it. The red light should be on.',
 };
 
-export default function FingerprintScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false }: Props) {
+export default function FingerprintScanner({ required, onSubmit, submitLabel = 'Submit', submitting = false, autoStart = false }: Props) {
   const { status, devices, captures, start, stop, retry } = useFingerprintReader();
+  const autoStarted = useRef(false);
+
+  useEffect(() => {
+    if (autoStart && status === 'ready' && !autoStarted.current) {
+      autoStarted.current = true;
+      void start();
+    }
+  }, [autoStart, status, start]);
 
   const agentState: StepState =
     status === 'loading' ? 'loading' : status === 'sdk-error' || status === 'no-agent' ? 'fail' : 'done';
