@@ -1,6 +1,5 @@
 import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import Badge from '../../components/Badge/Badge';
 import Button from '../../components/Button/Button';
 import FormField from '../../components/FormField/FormField';
@@ -16,6 +15,7 @@ import {
   monthName,
   rangeFor,
   shiftMonth,
+  toIso,
   type RangeKey,
 } from '../../lib/dateRange';
 import { downloadBlob } from '../../lib/downloadFile';
@@ -29,6 +29,7 @@ import type {
   EmployeeSchedule,
   EmployeeSchedulePayload,
   IncompleteEmployee,
+  Roster,
   ScheduleTemplate,
 } from '../../types/admin/schedule';
 import type { Department, UnitSection } from '../../types/admin/organization';
@@ -63,6 +64,92 @@ function formatTime(value: string) {
 function fullName(user?: ScheduleUser) {
   if (!user) return '—';
   return [user.first_name, user.middle_name, user.last_name, user.suffix].filter(Boolean).join(' ');
+}
+
+const MAX_ROSTER_DAYS = 62;
+
+type View = 'roster' | 'assignments';
+
+// "2026-10-01" -> "Oct 1"
+const dayLabel = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+// "2026-10-01" -> "Thu"
+const weekdayLabel = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+
+const isWeekend = (iso: string) => {
+  const day = new Date(`${iso}T00:00:00`).getDay();
+  return day === 0 || day === 6;
+};
+
+const daysInRange = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+
+// The schedule board: employees down the side, one column per day
+function RosterBoard({ roster }: { roster: Roster }) {
+  const schedules = useMemo(() => new Map(roster.schedules.map((s) => [s.id, s])), [roster.schedules]);
+  const today = toIso(new Date());
+
+  return (
+    <div>
+      <h3 className="px-4 pb-4 pt-5 text-center text-base font-semibold text-slate-500">{roster.label}</h3>
+
+      <div className="overflow-x-auto border-t border-gray-100">
+        <table className="w-max min-w-full border-collapse text-center text-sm">
+          <thead>
+            <tr>
+              <th className="sticky left-0 z-20 min-w-60 border-b border-r border-gray-100 bg-white px-4 py-3 text-left font-semibold text-gray-600">
+                Employee Name
+              </th>
+              {roster.dates.map((date) => (
+                <th
+                  key={date}
+                  className={`min-w-28 whitespace-nowrap border-b border-l border-gray-100 px-3 py-2.5 font-semibold ${
+                    date === today ? 'bg-red-50 text-red-700' : isWeekend(date) ? 'bg-gray-50 text-gray-500' : 'text-gray-700'
+                  }`}
+                >
+                  <div>{dayLabel(date)}</div>
+                  <div className="text-[11px] font-normal uppercase tracking-wide text-gray-400">{weekdayLabel(date)}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {roster.rows.map((row) => (
+              <tr key={row.employee_id} className="group">
+                <td className="sticky left-0 z-10 border-b border-r border-gray-100 bg-white px-4 py-3 text-left transition group-hover:bg-gray-50">
+                  <p className="font-semibold text-gray-700">{row.name}</p>
+                  <p className="text-xs text-gray-400">
+                    {row.employment_id}
+                    {row.department ? ` · ${row.department}` : ''}
+                  </p>
+                </td>
+                {row.cells.map((id, i) => {
+                  const schedule = id === null ? undefined : schedules.get(id);
+                  return (
+                    <td
+                      key={roster.dates[i]}
+                      title={schedule ? `${schedule.schedule_name} · ${schedule.shift}` : 'No schedule (OFF)'}
+                      className={`whitespace-nowrap border-b border-l border-gray-100 px-3 py-3 ${
+                        schedule ? 'bg-red-50/60' : 'transition group-hover:bg-gray-50'
+                      }`}
+                    >
+                      {schedule ? (
+                        <span className="text-xs font-bold text-red-700">{schedule.label}</span>
+                      ) : (
+                        <span className="font-bold text-slate-400">OFF</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
@@ -103,13 +190,20 @@ export default function EmployeeSchedules() {
 
   // Date range category (semi-monthly halves, whole month, or custom) + CSV export
   const [month, setMonth] = useState(currentMonth);
-  const [rangeKey, setRangeKey] = useState<RangeKey>('all');
+  const [rangeKey, setRangeKey] = useState<RangeKey>('month');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [dateMode, setDateMode] = useState<'active' | 'starts'>('active');
   const [exporting, setExporting] = useState(false);
 
-  // Table
+  // Two views of the same schedules: the roster board, and the assignment list (edit / remove)
+  const [view, setView] = useState<View>('roster');
+
+  // Roster board
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [rosterLoading, setRosterLoading] = useState(true);
+
+  // Assignment list
   const [data, setData] = useState<PaginatedResponse<EmployeeSchedule> | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -185,9 +279,47 @@ export default function EmployeeSchedules() {
     }
   }, [page, filters, toast]);
 
+  // The board always shows a range: the chosen one, or the whole month when "All dates" was picked
+  const rosterRange = useMemo(() => {
+    if (rangeKey === 'custom') return range;
+    return range ?? { from: `${month}-01`, to: `${month}-${lastDayOfMonth(month)}` };
+  }, [rangeKey, range, month]);
+
+  const rosterTooLong = !!rosterRange && daysInRange(rosterRange.from, rosterRange.to) > MAX_ROSTER_DAYS;
+
+  const loadRoster = useCallback(async () => {
+    if (!rosterRange || rosterTooLong) {
+      setRoster(null);
+      setRosterLoading(false);
+      return;
+    }
+    setRosterLoading(true);
+    try {
+      const res = await employeeScheduleService.roster({
+        page,
+        ...filters,
+        date_from: rosterRange.from,
+        date_to: rosterRange.to,
+        date_mode: dateMode,
+      });
+      setRoster(res.data);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setRosterLoading(false);
+    }
+  }, [page, filters, rosterRange, rosterTooLong, dateMode, toast]);
+
+  // Only the visible view is loaded
   useEffect(() => {
-    load();
-  }, [load]);
+    if (view === 'assignments') load();
+  }, [view, load]);
+
+  useEffect(() => {
+    if (view === 'roster') loadRoster();
+  }, [view, loadRoster]);
+
+  const reload = () => (view === 'roster' ? loadRoster() : load());
 
   // Category helpers
   const departmentUnits = departmentId ? unitsByDepartment[departmentId] ?? [] : [];
@@ -203,6 +335,13 @@ export default function EmployeeSchedules() {
     setPage(1);
   }
 
+  function changeView(next: View) {
+    setView(next);
+    setPage(1);
+    // The board needs a range, so "All dates" (assignment list only) becomes the whole month
+    if (next === 'roster' && rangeKey === 'all') setRangeKey('month');
+  }
+
   function pickRange(key: RangeKey) {
     setRangeKey(key);
     setPage(1);
@@ -214,11 +353,16 @@ export default function EmployeeSchedules() {
   }
 
   async function handleExport() {
+    if (!rosterRange || rosterTooLong) return;
     setExporting(true);
     try {
-      const blob = await employeeScheduleService.exportCsv(filters);
-      const suffix = range ? `_${range.from}_to_${range.to}` : '';
-      downloadBlob(blob, `employee-schedules${suffix}.csv`);
+      const blob = await employeeScheduleService.exportCsv({
+        ...filters,
+        date_from: rosterRange.from,
+        date_to: rosterRange.to,
+        date_mode: dateMode,
+      });
+      downloadBlob(blob, `schedule_${rosterRange.from}_to_${rosterRange.to}.csv`);
       toast.success('CSV file downloaded.');
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -291,7 +435,7 @@ export default function EmployeeSchedules() {
           : await employeeScheduleService.update(editingId, payload);
       toast.success(res.message);
       setOpen(false);
-      load();
+      reload();
     } catch (err) {
       const validation = getValidationErrors(err);
       if (Object.keys(validation).length) setFormErrors(validation);
@@ -311,7 +455,7 @@ export default function EmployeeSchedules() {
       setDeleting(null);
       // If the last row on a page was deleted, go back one page
       if (data && data.data.length === 1 && page > 1) setPage((p) => p - 1);
-      else load();
+      else reload();
     } catch (err) {
       setDeleteError(getErrorMessage(err));
     } finally {
@@ -327,14 +471,22 @@ export default function EmployeeSchedules() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Employee Schedules</h2>
-          <p className="text-sm text-gray-500">{data ? `${data.total} total` : 'Loading...'}</p>
+          <p className="text-sm text-gray-500">
+            {view === 'roster'
+              ? roster
+                ? `${roster.total} employee${roster.total === 1 ? '' : 's'}`
+                : 'Loading...'
+              : data
+                ? `${data.total} total`
+                : 'Loading...'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             onClick={handleExport}
             loading={exporting}
-            disabled={loading || data?.total === 0}
+            disabled={rosterLoading || !roster || roster.total === 0 || !rosterRange || rosterTooLong}
           >
             <Download className="h-4 w-4" />
             Export CSV
@@ -351,6 +503,31 @@ export default function EmployeeSchedules() {
           Could not load the page options: {refError}
         </div>
       )}
+
+      {refLoaded && incomplete.length > 0 && (
+        <div className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {incomplete.length} active user{incomplete.length === 1 ? ' has' : 's have'} no Employment Details yet, so{' '}
+          {incomplete.length === 1 ? 'is' : 'are'} not listed: {incomplete.map((u) => u.name).join(', ')}.
+        </div>
+      )}
+
+      <div className="mb-4 inline-flex rounded-full bg-gray-100 p-1">
+        {([
+          ['roster', 'Schedule roster'],
+          ['assignments', 'Assignments'],
+        ] as [View, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => changeView(key)}
+            className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
+              view === key ? 'bg-white text-red-600 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {/* Categories: department, then unit section (only when the department has any) */}
       <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -408,9 +585,11 @@ export default function EmployeeSchedules() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Chip active={rangeKey === 'all'} onClick={() => pickRange('all')}>
-              All dates
-            </Chip>
+            {view === 'assignments' && (
+              <Chip active={rangeKey === 'all'} onClick={() => pickRange('all')}>
+                All dates
+              </Chip>
+            )}
             <Chip active={rangeKey === 'first'} onClick={() => pickRange('first')}>
               {`${formatShortDate(`${month}-01`)} – ${formatShortDate(`${month}-15`)}`}
             </Chip>
@@ -458,12 +637,22 @@ export default function EmployeeSchedules() {
             </div>
           )}
 
-          {range && (
+          {(view === 'roster' ? rosterRange : range) && (
             <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-              <span>
-                Showing schedules <strong>{dateMode === 'active' ? 'in effect during' : 'starting within'}</strong>{' '}
-                {formatShortDate(range.from)} – {formatShortDate(range.to)}
-              </span>
+              {view === 'roster' ? (
+                <span>
+                  {dateMode === 'active'
+                    ? 'Each day shows the schedule in effect, until the next one starts.'
+                    : 'A shift shows only on the day its schedule starts; other days show OFF.'}
+                </span>
+              ) : (
+                range && (
+                  <span>
+                    Showing schedules <strong>{dateMode === 'active' ? 'in effect during' : 'starting within'}</strong>{' '}
+                    {formatShortDate(range.from)} – {formatShortDate(range.to)}
+                  </span>
+                )
+              )}
               <div className="ml-auto flex rounded-lg bg-white p-0.5 ring-1 ring-red-100">
                 <button
                   type="button"
@@ -485,6 +674,9 @@ export default function EmployeeSchedules() {
                 </button>
               </div>
             </div>
+          )}
+          {view === 'roster' && rosterTooLong && (
+            <p className="mt-3 text-xs text-red-600">Please choose a date range of at most {MAX_ROSTER_DAYS} days.</p>
           )}
         </div>
       </div>
@@ -519,6 +711,38 @@ export default function EmployeeSchedules() {
           </select>
         </div>
 
+        {view === 'roster' && (
+          <>
+            {rosterLoading ? (
+              <p className="px-4 py-12 text-center text-sm text-gray-400">Loading...</p>
+            ) : !rosterRange ? (
+              <p className="px-4 py-12 text-center text-sm text-gray-400">Choose a start and an end date.</p>
+            ) : roster && roster.rows.length ? (
+              <RosterBoard roster={roster} />
+            ) : (
+              <p className="px-4 py-12 text-center text-sm text-gray-400">No employees found.</p>
+            )}
+
+            {roster && roster.last_page > 1 && (
+              <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3 text-sm text-gray-500">
+                <span>Page {roster.current_page} of {roster.last_page}</span>
+                <div className="flex gap-2">
+                  <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                    <ChevronLeft className="h-4 w-4" />
+                    Prev
+                  </Button>
+                  <Button variant="secondary" disabled={page >= roster.last_page} onClick={() => setPage((p) => p + 1)}>
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {view === 'assignments' && (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-gray-50 text-xs font-medium text-gray-500">
@@ -614,6 +838,8 @@ export default function EmployeeSchedules() {
               </Button>
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
 

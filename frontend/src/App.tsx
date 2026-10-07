@@ -19,6 +19,7 @@ import ScheduleTemplates from './pages/admin/ScheduleTemplates';
 import UnitSections from './pages/admin/UnitSections';
 import EmployeeFiles from './pages/admin/EmployeeFiles';
 import AttendanceKiosk from './pages/AttendanceKiosk';
+import Attendance from './pages/admin/Attendance';
 import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
 
@@ -71,6 +72,7 @@ export default function App() {
                   <Route path="schedule-templates" element={<ScheduleTemplates />} />
                   <Route path="employee-schedules" element={<EmployeeSchedules />} />
                   <Route path="leave-management" element={<LeaveManagement />} />
+                  <Route path="attendance" element={<Attendance />} />
                   {comingSoon.map((page) => (
                     <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                   ))}

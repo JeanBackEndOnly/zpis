@@ -60,3 +60,37 @@ export interface IncompleteEmployee {
 export interface EmployeeOptionsResponse extends ApiResponse<EmployeeOption[]> {
   incomplete: IncompleteEmployee[];
 }
+
+/* ---------- Schedule roster (employees x days board) ---------- */
+
+// A schedule template that appears on the board
+export interface RosterSchedule {
+  id: number;
+  schedule_name: string;
+  shift: string;
+  time: string; // "8:44 PM - 8:44 AM"
+  label: string; // "(3) 8:44 PM - 8:44 AM" (same text as the CSV)
+}
+
+export interface RosterRow {
+  employee_id: number;
+  employment_id: string;
+  name: string; // "BAGUIO, JULIUS V."
+  department: string | null;
+  unit_section: string | null;
+  cells: (number | null)[]; // one per date: schedule template id, or null = OFF
+}
+
+// Shape returned by GET /admin/employee-schedules/roster
+export interface Roster {
+  label: string; // "All Departments"
+  date_from: string;
+  date_to: string;
+  dates: string[]; // "YYYY-MM-DD"
+  schedules: RosterSchedule[];
+  rows: RosterRow[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}

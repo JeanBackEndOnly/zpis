@@ -21,6 +21,8 @@ const tabs: { key: Tab; label: string }[] = [
   { key: 'pending', label: 'Pending' },
   { key: 'approve', label: 'Approved' },
   { key: 'disapproved', label: 'Disapproved' },
+  { key: 'cancellation_requested', label: 'Cancellation requested' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
 export default function MyLeave() {
@@ -35,6 +37,7 @@ export default function MyLeave() {
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,7 +58,7 @@ export default function MyLeave() {
   function handleSubmitted(message: string) {
     toast.success(message);
     setFormOpen(false);
-    if (page !== 1 || tab === 'approve' || tab === 'disapproved') {
+    if (page !== 1 || (tab !== '' && tab !== 'pending')) {
       setTab('');
       setPage(1);
     } else {
@@ -68,9 +71,10 @@ export default function MyLeave() {
     setCancelLoading(true);
     setCancelError('');
     try {
-      const res = await leaveRequestService.cancel(cancelling.id);
+      const res = await leaveRequestService.cancel(cancelling.id, cancelReason.trim());
       toast.success(res.message);
       setCancelling(null);
+      setCancelReason('');
       if (data && data.data.length === 1 && page > 1) setPage((p) => p - 1);
       else load();
     } catch (err) {
@@ -151,13 +155,14 @@ export default function MyLeave() {
                       <LeaveStatusBadge status={leave.leave_status} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {leave.leave_status === 'pending' && (
+                      {(leave.leave_status === 'pending' || leave.leave_status === 'approve') && (
                         <button
                           type="button"
-                          title="Cancel request"
-                          aria-label="Cancel request"
+                          title={leave.leave_status === 'approve' ? 'Request cancellation' : 'Cancel request'}
+                          aria-label={leave.leave_status === 'approve' ? 'Request cancellation' : 'Cancel request'}
                           onClick={() => {
                             setCancelling(leave);
+                            setCancelReason('');
                             setCancelError('');
                           }}
                           className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
@@ -198,20 +203,48 @@ export default function MyLeave() {
 
       <LeaveRequestModal open={formOpen} onClose={() => setFormOpen(false)} onSubmitted={handleSubmitted} />
 
-      <Modal open={cancelling !== null} title="Cancel leave request" onClose={() => setCancelling(null)}>
+      <Modal
+        open={cancelling !== null}
+        title={cancelling?.leave_status === 'approve' ? 'Request leave cancellation' : 'Cancel leave request'}
+        onClose={() => setCancelling(null)}
+      >
         <p className="text-sm text-gray-600">
-          Cancel your{' '}
+          {cancelling?.leave_status === 'approve' ? 'Ask HR to cancel your approved' : 'Cancel your'}{' '}
           <span className="font-semibold text-gray-900">{cancelling ? leaveTypeText(cancelling) : ''}</span> request
           for{' '}
           <span className="font-semibold text-gray-900">
             {cancelling ? summarizeDates(cancelling.leave_dates.map((d) => d.leave_date)) : ''}
           </span>
-          ? This cannot be undone.
+          ?
         </p>
+        {cancelling?.leave_status === 'approve' && (
+          <>
+            <p className="mt-2 text-sm text-gray-500">
+              The leave stays approved until HR confirms the cancellation. Your leave credits are returned then.
+            </p>
+            <label className="mt-4 block text-sm font-medium text-gray-700" htmlFor="cancel-reason">
+              Reason
+            </label>
+            <textarea
+              id="cancel-reason"
+              className="input mt-1"
+              rows={3}
+              maxLength={255}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+            />
+          </>
+        )}
         {cancelError && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{cancelError}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setCancelling(null)}>Keep request</Button>
-          <Button onClick={handleCancel} loading={cancelLoading}>Cancel request</Button>
+          <Button
+            onClick={handleCancel}
+            loading={cancelLoading}
+            disabled={cancelling?.leave_status === 'approve' && cancelReason.trim() === ''}
+          >
+            {cancelling?.leave_status === 'approve' ? 'Send request' : 'Cancel request'}
+          </Button>
         </div>
       </Modal>
     </PortalLayout>

@@ -1,9 +1,11 @@
 import { isAxiosError } from 'axios';
 import api from '../../lib/axios';
+import type { ApiResponse } from '../../types/api';
 import type {
   EmployeeOptionsResponse,
   EmployeeSchedule,
   EmployeeSchedulePayload,
+  Roster,
 } from '../../types/admin/schedule';
 import { createCrudService } from './crudService';
 
@@ -16,7 +18,11 @@ export const employeeScheduleService = {
   employeeOptions: async () =>
     (await api.get<EmployeeOptionsResponse>('/admin/employee-schedules/employees')).data,
 
-  // CSV of the filtered schedules (same filters as list, but every page)
+  // The schedule board: one row per employee, one column per day
+  roster: async (params: Record<string, string | number | undefined>) =>
+    (await api.get<ApiResponse<Roster>>('/admin/employee-schedules/roster', { params })).data,
+
+  // CSV of the same board (same filters as the roster, but every page)
   exportCsv: async (params: Record<string, string | number | undefined>) => {
     try {
       const res = await api.get<Blob>('/admin/employee-schedules/export', {

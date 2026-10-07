@@ -11,6 +11,8 @@ export const leaveStatusLabels: Record<LeaveStatus, string> = {
   pending: 'Pending',
   approve: 'Approved',
   disapproved: 'Disapproved',
+  cancellation_requested: 'Cancellation requested',
+  cancelled: 'Cancelled',
 };
 
 // Vacation, sick and special leave are deducted from leave credits, "others" is not

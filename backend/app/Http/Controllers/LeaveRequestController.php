@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Admin\LeaveDetailsRequest;
 use App\Models\LeaveDetail;
+use App\Support\AuditTrail;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -83,7 +84,7 @@ class LeaveRequestController extends Controller
                 $proofPath = $request->file('medical_proof')->store('medical-proofs', 'local');
             }
 
-            DB::transaction(function () use ($employee, $data, $dates, $proofPath) {
+            $leave = DB::transaction(function () use ($employee, $data, $dates, $proofPath) {
                 $leave = LeaveDetail::create([
                     'employee_id'     => $employee->id,
                     'leave_type'      => $data['leave_type'],
@@ -140,28 +141,81 @@ class LeaveRequestController extends Controller
     }
 
     /**
-     * DELETE /leave-requests/{leave_detail}
-     * An employee withdraws their own request while it is still pending.
+     * PUT /leave-requests/{leave_detail}/cancel
+     * Cancel instead of delete (matrix: "Cancel/Void instead of delete").
+     *  - pending:  cancelled right away (nothing was deducted yet).
+     *  - approved: a cancellation is REQUESTED and HR confirms it, which returns the credits.
+     * Works the same for every role (admin, HR, head, payroll, employee): own requests only.
      */
-    public function destroy(LeaveDetail $leave_detail): JsonResponse
+    public function cancel(Request $request, LeaveDetail $leave_detail): JsonResponse
     {
         try {
             $this->authorize('cancel', $leave_detail);
 
-            $leave_detail->delete(); // the leave dates are removed by the foreign key cascade
+            $approved = $leave_detail->leave_status === LeaveDetail::STATUS_APPROVED;
+
+            $data = $request->validate([
+                'reason' => [$approved ? 'required' : 'nullable', 'string', 'max:255'],
+            ], [
+                'reason.required' => 'Please tell HR why you want to cancel an approved leave.',
+            ]);
+
+            $result = DB::transaction(function () use ($request, $leave_detail, $data) {
+                $leave = LeaveDetail::query()->lockForUpdate()->findOrFail($leave_detail->id);
+                $old = $leave->leave_status;
+
+                if ($old === LeaveDetail::STATUS_PENDING) {
+                    $new = LeaveDetail::STATUS_CANCELLED;
+                } elseif ($old === LeaveDetail::STATUS_APPROVED) {
+                    $new = LeaveDetail::STATUS_CANCELLATION_REQUESTED;
+                } else {
+                    return null; // changed by someone else in the meantime
+                }
+
+                $leave->update([
+                    'leave_status'  => $new,
+                    'cancelled_by'  => $request->user()->id,
+                    'cancelled_at'  => now(),
+                    'cancel_reason' => $data['reason'] ?? null,
+                ]);
+
+                AuditTrail::record($request, 'leave', $new === LeaveDetail::STATUS_CANCELLED ? 'cancelled' : 'cancellation_requested',
+                    $leave, ['leave_status' => $old], ['leave_status' => $new], $data['reason'] ?? null);
+
+                return $new;
+            });
+
+            if ($result === null) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'This request can no longer be cancelled.',
+                ], 422);
+            }
 
             return response()->json([
                 'status'  => 1,
-                'message' => 'Your leave request has been cancelled.',
+                'message' => $result === LeaveDetail::STATUS_CANCELLED
+                    ? 'Your leave request has been cancelled.'
+                    : 'Your cancellation request was sent to HR.',
             ]);
         } catch (AuthorizationException $e) {
             return response()->json([
                 'status'  => 0,
-                'message' => 'Only your own pending requests can be cancelled.',
+                'message' => 'Only your own pending or approved requests can be cancelled.',
             ], 403);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
+    }
+
+    private function forbidden(): JsonResponse
+    {
+        return response()->json([
+            'status'  => 0,
+            'message' => 'You are not authorized to perform this action.',
+        ], 403);
     }
 
     private function serverError(\Throwable $e): JsonResponse

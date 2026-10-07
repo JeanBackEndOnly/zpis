@@ -1,5 +1,6 @@
-import { Check, ChevronLeft, ChevronRight, Eye, Search, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Plus, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Button from '../../components/Button/Button';
 import LeaveDetailModal from '../../components/admin/leave/LeaveDetailModal';
 import LeaveStatusBadge from '../../components/leave/LeaveStatusBadge';
@@ -13,59 +14,29 @@ import {
   initials,
   leaveTypeLabels,
   leaveTypeText,
-  leaveUsesCredits,
   summarizeDates,
 } from '../../lib/leave';
 import { departmentService } from '../../services/admin/departmentService';
+import { leaveRequestService } from '../../services/leaveRequestService';
 import { leaveDetailService } from '../../services/admin/leaveDetailService';
 import type { Department } from '../../types/admin/organization';
 import type { PaginatedResponse } from '../../types/api';
 import type { LeaveCounts, LeaveRequest, LeaveStatus, LeaveType } from '../../types/leave';
 
 type Tab = '' | LeaveStatus;
-type Action = 'approve' | 'disapprove' | 'delete';
 
 const typeOptions = (Object.keys(leaveTypeLabels) as LeaveType[]).map((value) => ({
   value,
   label: leaveTypeLabels[value],
 }));
 
-function confirmCopy(action: Action, leave: LeaveRequest) {
-  const who = fullName(leave.employee_information?.user);
-  const what = `${leaveTypeText(leave)} request for ${leave.number_of_days} day${leave.number_of_days === 1 ? '' : 's'} (${summarizeDates(
-    leave.leave_dates.map((d) => d.leave_date),
-  )})`;
-
-  if (action === 'approve') {
-    return {
-      title: 'Approve leave request',
-      body: `Approve ${who}'s ${what}?`,
-      note: leaveUsesCredits(leave.leave_type)
-        ? 'The days will be deducted from their leave credits.'
-        : 'This type of leave does not use leave credits.',
-      button: 'Approve',
-      variant: 'success' as const,
-    };
-  }
-
-  if (action === 'disapprove') {
-    return {
-      title: 'Disapprove leave request',
-      body: `Disapprove ${who}'s ${what}?`,
-      note: 'Their leave credits will not change.',
-      button: 'Disapprove',
-      variant: 'primary' as const,
-    };
-  }
-
-  return {
-    title: 'Delete leave request',
-    body: `Delete ${who}'s ${what}? This action cannot be undone.`,
-    note: leave.leave_status === 'approve' ? 'The approved days will be returned to their leave credits.' : '',
-    button: 'Delete',
-    variant: 'primary' as const,
-  };
-}
+const emptyCounts: LeaveCounts = {
+  pending: 0,
+  approve: 0,
+  disapproved: 0,
+  cancellation_requested: 0,
+  cancelled: 0,
+};
 
 export default function LeaveManagement() {
   const toast = useToast();
@@ -81,13 +52,15 @@ export default function LeaveManagement() {
 
   const [departments, setDepartments] = useState<Department[]>([]);
   const [data, setData] = useState<PaginatedResponse<LeaveRequest> | null>(null);
-  const [counts, setCounts] = useState<LeaveCounts>({ pending: 0, approve: 0, disapproved: 0 });
+  const [counts, setCounts] = useState<LeaveCounts>(emptyCounts);
   const [loading, setLoading] = useState(true);
 
   const [viewing, setViewing] = useState<LeaveRequest | null>(null);
-  const [confirm, setConfirm] = useState<{ action: Action; leave: LeaveRequest } | null>(null);
-  const [confirmLoading, setConfirmLoading] = useState(false);
-  const [confirmError, setConfirmError] = useState('');
+  // Cancelling the admin's OWN request (pending: cancelled now, approved: HR must confirm)
+  const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelError, setCancelError] = useState('');
 
   // Only filter by dates when both are set and in the right order
   const dateReady = !!dateFrom && !!dateTo && dateFrom <= dateTo;
@@ -128,36 +101,27 @@ export default function LeaveManagement() {
       .catch(() => setDepartments([]));
   }, []);
 
-  function openConfirm(action: Action, leave: LeaveRequest) {
-    setConfirm({ action, leave });
-    setConfirmError('');
+  function openCancel(leave: LeaveRequest) {
+    setCancelling(leave);
+    setCancelReason('');
+    setCancelError('');
   }
 
-  async function runConfirm() {
-    if (!confirm) return;
-    const { action, leave } = confirm;
+  async function runCancel() {
+    if (!cancelling) return;
 
-    setConfirmLoading(true);
-    setConfirmError('');
+    setCancelLoading(true);
+    setCancelError('');
     try {
-      const res =
-        action === 'approve'
-          ? await leaveDetailService.approve(leave.id)
-          : action === 'disapprove'
-            ? await leaveDetailService.disapprove(leave.id)
-            : await leaveDetailService.remove(leave.id);
-
+      const res = await leaveRequestService.cancel(cancelling.id, cancelReason.trim());
       toast.success(res.message);
-      setConfirm(null);
+      setCancelling(null);
       setViewing(null);
-      // The request leaves the current tab, so go back a page if it was the last row
-      if (data && data.data.length === 1 && page > 1) setPage((p) => p - 1);
-      else load();
+      load();
     } catch (err) {
-      // For example "Not enough vacation leave credits ..."
-      setConfirmError(getErrorMessage(err));
+      setCancelError(getErrorMessage(err));
     } finally {
-      setConfirmLoading(false);
+      setCancelLoading(false);
     }
   }
 
@@ -165,16 +129,29 @@ export default function LeaveManagement() {
     { key: 'pending', label: 'Pending', count: counts.pending },
     { key: 'approve', label: 'Approved', count: counts.approve },
     { key: 'disapproved', label: 'Disapproved', count: counts.disapproved },
-    { key: '', label: 'All', count: counts.pending + counts.approve + counts.disapproved },
+    { key: 'cancellation_requested', label: 'Cancellation requests', count: counts.cancellation_requested },
+    { key: 'cancelled', label: 'Cancelled', count: counts.cancelled },
+    { key: '', label: 'All', count: Object.values(counts).reduce((sum, n) => sum + n, 0) },
   ];
 
-  const copy = confirm ? confirmCopy(confirm.action, confirm.leave) : null;
+  const cancellingApproved = cancelling?.leave_status === 'approve';
 
   return (
     <div className="overflow-x-clip">
-      <div className="mb-6">
-        <h2 className="text-2xl font-semibold tracking-tight">Leave Management</h2>
-        <p className="text-sm text-gray-500">Review, approve and disapprove leave requests.</p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Leave Management</h2>
+          <p className="text-sm text-gray-500">
+            View every employee's leave requests. Approvals are done by HR; you can request and cancel your own leave.
+          </p>
+        </div>
+        <Link
+          to="/leave"
+          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
+        >
+          <Plus className="h-4 w-4" />
+          My leave / Request a leave
+        </Link>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -285,7 +262,7 @@ export default function LeaveManagement() {
                 <th className="px-4 py-3">Days</th>
                 <th className="px-4 py-3">Requested</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="w-40 px-4 py-3" />
+                <th className="w-24 px-4 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -302,7 +279,10 @@ export default function LeaveManagement() {
                             {initials(info?.user)}
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate font-medium">{fullName(info?.user)}</p>
+                            <p className="truncate font-medium">
+                              {fullName(info?.user)}
+                              {leave.is_own && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">You</span>}
+                            </p>
                             <p className="truncate text-xs text-gray-500">
                               {info?.employment_id ?? '—'} · {info?.department?.department_name ?? '—'}
                             </p>
@@ -332,37 +312,17 @@ export default function LeaveManagement() {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {leave.leave_status === 'pending' && (
-                            <>
-                              <button
-                                type="button"
-                                title="Approve"
-                                aria-label="Approve"
-                                onClick={() => openConfirm('approve', leave)}
-                                className="rounded-lg p-2 text-gray-400 transition hover:bg-green-50 hover:text-green-600"
-                              >
-                                <Check className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Disapprove"
-                                aria-label="Disapprove"
-                                onClick={() => openConfirm('disapprove', leave)}
-                                className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </>
+                          {leave.is_own && (leave.leave_status === 'pending' || leave.leave_status === 'approve') && (
+                            <button
+                              type="button"
+                              title={leave.leave_status === 'approve' ? 'Request cancellation' : 'Cancel my request'}
+                              aria-label={leave.leave_status === 'approve' ? 'Request cancellation' : 'Cancel my request'}
+                              onClick={() => openCancel(leave)}
+                              className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
                           )}
-                          <button
-                            type="button"
-                            title="Delete"
-                            aria-label="Delete"
-                            onClick={() => openConfirm('delete', leave)}
-                            className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -392,29 +352,50 @@ export default function LeaveManagement() {
         )}
       </div>
 
-      <LeaveDetailModal
-        leave={viewing}
-        onClose={() => setViewing(null)}
-        onApprove={(leave) => openConfirm('approve', leave)}
-        onDisapprove={(leave) => openConfirm('disapprove', leave)}
-      />
+      <LeaveDetailModal leave={viewing} onClose={() => setViewing(null)} onCancel={openCancel} />
 
-      <Modal open={confirm !== null} title={copy?.title ?? ''} onClose={() => setConfirm(null)}>
-        {copy && (
+      <Modal
+        open={cancelling !== null}
+        title={cancellingApproved ? 'Request leave cancellation' : 'Cancel leave request'}
+        onClose={() => setCancelling(null)}
+      >
+        <p className="text-sm text-gray-600">
+          {cancellingApproved ? 'Ask HR to cancel your approved' : 'Cancel your'}{' '}
+          <span className="font-semibold text-gray-900">{cancelling ? leaveTypeText(cancelling) : ''}</span> request for{' '}
+          <span className="font-semibold text-gray-900">
+            {cancelling ? summarizeDates(cancelling.leave_dates.map((d) => d.leave_date)) : ''}
+          </span>
+          ?
+        </p>
+        {cancellingApproved && (
           <>
-            <p className="text-sm text-gray-600">{copy.body}</p>
-            {copy.note && <p className="mt-2 text-sm text-gray-500">{copy.note}</p>}
-            {confirmError && (
-              <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{confirmError}</p>
-            )}
-            <div className="mt-6 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-              <Button variant={copy.variant} onClick={runConfirm} loading={confirmLoading}>
-                {copy.button}
-              </Button>
-            </div>
+            <p className="mt-2 text-sm text-gray-500">
+              The leave stays approved until HR confirms the cancellation. Your leave credits are returned then.
+            </p>
+            <label className="mt-4 block text-sm font-medium text-gray-700" htmlFor="admin-cancel-reason">
+              Reason
+            </label>
+            <textarea
+              id="admin-cancel-reason"
+              className="input mt-1"
+              rows={3}
+              maxLength={255}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+            />
           </>
         )}
+        {cancelError && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{cancelError}</p>}
+        <div className="mt-6 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setCancelling(null)}>Keep request</Button>
+          <Button
+            onClick={runCancel}
+            loading={cancelLoading}
+            disabled={cancellingApproved && cancelReason.trim() === ''}
+          >
+            {cancellingApproved ? 'Send request' : 'Cancel request'}
+          </Button>
+        </div>
       </Modal>
     </div>
   );

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\LeaveCredit;
 use App\Models\LeaveDetail;
+use App\Support\AuditTrail;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -14,10 +15,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Admin / HR side of leave requests: review, approve, disapprove and delete.
- * Employees file their own requests through LeaveRequestController.
+ * Admin / HR side of leave requests.
+ *  - Admin: view all leave (read only). Admin files / cancels their own leave through
+ *    LeaveRequestController, like any other employee.
+ *  - HR: approve, disapprove, void (with remark). Nobody can review their own request.
+ * Nothing is ever hard deleted: leave is cancelled / voided and credits are given back.
  */
 class LeaveDetailsController extends Controller
 {
@@ -29,6 +34,8 @@ class LeaveDetailsController extends Controller
         'employee_information.user:id,first_name,middle_name,last_name,suffix,email',
         'employee_information.department:id,department_name',
         'employee_information.unit_section:id,unit_section_name',
+        'reviewer:id,first_name,last_name',
+        'canceller:id,first_name,last_name',
     ];
 
     private const TYPE_LABELS = [
@@ -43,7 +50,7 @@ class LeaveDetailsController extends Controller
      *     ?leave_status=&leave_type=&department_id=&unit_section_id=&search=&page=
      *     &date_from=YYYY-MM-DD&date_to=YYYY-MM-DD   (requests that include a leave date in the range)
      *
-     * Pending requests are listed first, then the newest.
+     * Pending requests (and cancellation requests) are listed first, then the newest.
      * "counts" is the number of requests per status (for the filter tabs).
      */
     public function index(Request $request): JsonResponse
@@ -100,10 +107,12 @@ class LeaveDetailsController extends Controller
                         $d->whereBetween('leave_date', [$request->date_from, $request->date_to]);
                     });
                 })
-                ->orderByRaw("CASE WHEN leave_status = 'pending' THEN 0 ELSE 1 END")
+                ->orderByRaw("CASE WHEN leave_status IN ('pending', 'cancellation_requested') THEN 0 ELSE 1 END")
                 ->orderByDesc('request_date')
                 ->orderByDesc('id')
                 ->paginate($request->integer('per_page', 10));
+
+            $leaves->getCollection()->each(fn (LeaveDetail $leave) => $this->flagOwn($leave));
 
             $counts = LeaveDetail::query()
                 ->select('leave_status', DB::raw('count(*) as total'))
@@ -114,11 +123,9 @@ class LeaveDetailsController extends Controller
                 'status'  => 1,
                 'message' => 'Leave requests retrieved successfully.',
                 'data'    => $leaves,
-                'counts'  => [
-                    LeaveDetail::STATUS_PENDING     => (int) ($counts[LeaveDetail::STATUS_PENDING] ?? 0),
-                    LeaveDetail::STATUS_APPROVED    => (int) ($counts[LeaveDetail::STATUS_APPROVED] ?? 0),
-                    LeaveDetail::STATUS_DISAPPROVED => (int) ($counts[LeaveDetail::STATUS_DISAPPROVED] ?? 0),
-                ],
+                'counts'  => collect(LeaveDetail::STATUSES)
+                    ->mapWithKeys(fn ($status) => [$status => (int) ($counts[$status] ?? 0)])
+                    ->all(),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -138,7 +145,7 @@ class LeaveDetailsController extends Controller
             return response()->json([
                 'status'  => 1,
                 'message' => 'Leave request retrieved successfully.',
-                'data'    => $leave_detail->load(self::RELATIONS),
+                'data'    => $this->flagOwn($leave_detail->load(self::RELATIONS)),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -148,16 +155,16 @@ class LeaveDetailsController extends Controller
     }
 
     /**
-     * PUT /admin/leave-details/{leave_detail}/approve
+     * PUT /admin/leave-details/{leave_detail}/approve        (HR only, not your own request)
      * Only pending requests. Vacation, sick and special leave are deducted from the
      * employee's leave credits (the request is refused when there are not enough).
      */
-    public function approve(LeaveDetail $leave_detail): JsonResponse
+    public function approve(Request $request, LeaveDetail $leave_detail): JsonResponse
     {
         try {
             $this->authorize('approve', $leave_detail);
 
-            $error = DB::transaction(function () use ($leave_detail) {
+            $error = DB::transaction(function () use ($request, $leave_detail) {
                 // Lock the rows so two approvals cannot spend the same credits twice
                 $leave = LeaveDetail::query()->lockForUpdate()->findOrFail($leave_detail->id);
 
@@ -188,7 +195,16 @@ class LeaveDetailsController extends Controller
                     ]);
                 }
 
-                $leave->update(['leave_status' => LeaveDetail::STATUS_APPROVED]);
+                $leave->update([
+                    'leave_status' => LeaveDetail::STATUS_APPROVED,
+                    'reviewed_by'  => $request->user()->id,
+                    'reviewed_at'  => now(),
+                    'review_remark' => null,
+                ]);
+
+                AuditTrail::record($request, 'leave', 'approved', $leave,
+                    ['leave_status' => LeaveDetail::STATUS_PENDING],
+                    ['leave_status' => LeaveDetail::STATUS_APPROVED]);
 
                 return null;
             });
@@ -200,7 +216,7 @@ class LeaveDetailsController extends Controller
             return response()->json([
                 'status'  => 1,
                 'message' => $this->ownerName($leave_detail) . '\'s leave request has been approved.',
-                'data'    => $leave_detail->fresh(self::RELATIONS),
+                'data'    => $this->flagOwn($leave_detail->fresh(self::RELATIONS)),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -210,22 +226,34 @@ class LeaveDetailsController extends Controller
     }
 
     /**
-     * PUT /admin/leave-details/{leave_detail}/disapprove
-     * Only pending requests. Leave credits are not touched.
+     * PUT /admin/leave-details/{leave_detail}/disapprove     (HR only, not your own request)
+     * Only pending requests. A remark is required. Leave credits are not touched.
      */
-    public function disapprove(LeaveDetail $leave_detail): JsonResponse
+    public function disapprove(Request $request, LeaveDetail $leave_detail): JsonResponse
     {
         try {
             $this->authorize('disapprove', $leave_detail);
 
-            $changed = DB::transaction(function () use ($leave_detail) {
+            $data = $request->validate(['remark' => ['required', 'string', 'max:255']]);
+
+            $changed = DB::transaction(function () use ($request, $leave_detail, $data) {
                 $leave = LeaveDetail::query()->lockForUpdate()->findOrFail($leave_detail->id);
 
                 if ($leave->leave_status !== LeaveDetail::STATUS_PENDING) {
                     return false;
                 }
 
-                $leave->update(['leave_status' => LeaveDetail::STATUS_DISAPPROVED]);
+                $leave->update([
+                    'leave_status'  => LeaveDetail::STATUS_DISAPPROVED,
+                    'reviewed_by'   => $request->user()->id,
+                    'reviewed_at'   => now(),
+                    'review_remark' => $data['remark'],
+                ]);
+
+                AuditTrail::record($request, 'leave', 'disapproved', $leave,
+                    ['leave_status' => LeaveDetail::STATUS_PENDING],
+                    ['leave_status' => LeaveDetail::STATUS_DISAPPROVED],
+                    $data['remark']);
 
                 return true;
             });
@@ -237,57 +265,114 @@ class LeaveDetailsController extends Controller
             return response()->json([
                 'status'  => 1,
                 'message' => $this->ownerName($leave_detail) . '\'s leave request has been disapproved.',
-                'data'    => $leave_detail->fresh(self::RELATIONS),
+                'data'    => $this->flagOwn($leave_detail->fresh(self::RELATIONS)),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
     }
 
     /**
-     * DELETE /admin/leave-details/{leave_detail}
-     * Deleting an approved request gives its days back to the employee's leave credits.
+     * PUT /admin/leave-details/{leave_detail}/void           (HR only, not your own request)
+     * Cancel / void instead of delete. Works on pending, approved and cancellation-requested
+     * leave. A remark is required. Days of an approved leave go back to the leave credits.
      */
-    public function destroy(LeaveDetail $leave_detail): JsonResponse
+    public function void(Request $request, LeaveDetail $leave_detail): JsonResponse
     {
         try {
-            $this->authorize('delete', $leave_detail);
+            $this->authorize('void', $leave_detail);
 
-            $owner = $this->ownerName($leave_detail);
+            $data = $request->validate(['remark' => ['required', 'string', 'max:255']]);
 
-            DB::transaction(function () use ($leave_detail) {
+            $error = DB::transaction(function () use ($request, $leave_detail, $data) {
                 $leave = LeaveDetail::query()->lockForUpdate()->findOrFail($leave_detail->id);
-                $creditType = $leave->creditType();
 
-                if ($leave->leave_status === LeaveDetail::STATUS_APPROVED && $creditType) {
-                    $credit = LeaveCredit::query()
-                        ->where('employee_id', $leave->employee_id)
-                        ->where('leave_type', $creditType)
-                        ->lockForUpdate()
-                        ->first();
-
-                    if ($credit) {
-                        $credit->update([
-                            'used'      => max(0, (float) $credit->used - $leave->number_of_days),
-                            'remaining' => (float) $credit->remaining + $leave->number_of_days,
-                        ]);
-                    }
+                if (! in_array($leave->leave_status, LeaveDetail::ACTIVE_STATUSES, true)) {
+                    return 'Only pending, approved or cancellation-requested leave can be voided.';
                 }
 
-                $leave->delete(); // the leave dates are removed by the foreign key cascade
+                $old = $leave->leave_status;
+                $this->restoreCredits($leave);
+
+                $leave->update([
+                    'leave_status'  => LeaveDetail::STATUS_CANCELLED,
+                    'cancelled_by'  => $request->user()->id,
+                    'cancelled_at'  => now(),
+                    'cancel_reason' => $data['remark'],
+                ]);
+
+                AuditTrail::record($request, 'leave', 'voided', $leave,
+                    ['leave_status' => $old],
+                    ['leave_status' => LeaveDetail::STATUS_CANCELLED],
+                    $data['remark']);
+
+                return null;
             });
+
+            if ($error) {
+                return $this->unprocessable($error);
+            }
 
             return response()->json([
                 'status'  => 1,
-                'message' => $owner . '\'s leave request has been deleted successfully.',
+                'message' => $this->ownerName($leave_detail) . '\'s leave request has been voided.',
+                'data'    => $this->flagOwn($leave_detail->fresh(self::RELATIONS)),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
+    }
+
+    /**
+     * Give the days of an approved (or cancellation-requested) leave back to the credits.
+     */
+    private function restoreCredits(LeaveDetail $leave): void
+    {
+        $creditType = $leave->creditType();
+
+        // Credits were only spent once the leave was approved
+        $wasApproved = in_array($leave->leave_status, [
+            LeaveDetail::STATUS_APPROVED,
+            LeaveDetail::STATUS_CANCELLATION_REQUESTED,
+        ], true);
+
+        if (! $creditType || ! $wasApproved) {
+            return;
+        }
+
+        $credit = LeaveCredit::query()
+            ->where('employee_id', $leave->employee_id)
+            ->where('leave_type', $creditType)
+            ->lockForUpdate()
+            ->first();
+
+        if ($credit) {
+            $credit->update([
+                'used'      => max(0, (float) $credit->used - $leave->number_of_days),
+                'remaining' => (float) $credit->remaining + $leave->number_of_days,
+            ]);
+        }
+    }
+
+    /**
+     * Tell the frontend which rows belong to the logged-in user (they may cancel those).
+     */
+    private function flagOwn(LeaveDetail $leave): LeaveDetail
+    {
+        $leave->setAttribute(
+            'is_own',
+            (int) $leave->employee_information?->user_id === (int) auth()->id()
+        );
+
+        return $leave;
     }
 
     private function ownerName(LeaveDetail $leave): string

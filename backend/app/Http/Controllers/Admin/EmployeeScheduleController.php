@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\EmployeeScheduleRequest;
+use App\Models\Department;
 use App\Models\EmployeeInformation;
 use App\Models\EmployeeSchedule;
+use App\Models\ScheduleTemplate;
+use App\Models\UnitSection;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +26,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class EmployeeScheduleController extends Controller
 {
     use AuthorizesRequests;
+
+    private const MAX_ROSTER_DAYS = 62;
 
     private const RELATIONS = [
         'employee_information.user:id,first_name,middle_name,last_name,suffix,email',
@@ -67,8 +72,72 @@ class EmployeeScheduleController extends Controller
     }
 
     /**
-     * GET /admin/employee-schedules/export  (same filters as the index, no pagination)
-     * Downloads the filtered schedules as a CSV file.
+     * GET /admin/employee-schedules/roster
+     *     ?department_id=&unit_section_id=&schedule_id=&search=&page=&per_page=
+     *     &date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&date_mode=active|starts
+     *
+     * The schedule board: one row per employee, one column per day.
+     * Without a date range the current month is used (at most 62 days).
+     *
+     * date_mode "active" (default): a day shows the schedule in effect that day (it carries
+     *                               forward until the employee's next schedule starts)
+     * date_mode "starts":           a day shows a shift only when a schedule starts on that day
+     * A day without a schedule is "OFF" (null in "cells").
+     */
+    public function roster(Request $request): JsonResponse
+    {
+        try {
+            $this->authorize('viewAny', EmployeeSchedule::class);
+
+            if ($invalid = $this->validateFilters($request)) {
+                return $invalid;
+            }
+
+            $range = $this->rosterRange($request);
+
+            if ($range instanceof JsonResponse) {
+                return $range;
+            }
+
+            $roster = $this->buildRoster($request, $range[0], $range[1]);
+
+            $perPage = max(1, min(100, $request->integer('per_page', 15)));
+            $total = count($roster['rows']);
+            $lastPage = max(1, (int) ceil($total / $perPage));
+            $page = min(max(1, $request->integer('page', 1)), $lastPage);
+
+            return response()->json([
+                'status'  => 1,
+                'message' => 'Schedule roster retrieved successfully.',
+                'data'    => [
+                    'label'        => $roster['label'],
+                    'date_from'    => $range[0]->toDateString(),
+                    'date_to'      => $range[1]->toDateString(),
+                    'dates'        => $roster['dates'],
+                    'schedules'    => $roster['schedules'],
+                    'rows'         => array_slice($roster['rows'], ($page - 1) * $perPage, $perPage),
+                    'current_page' => $page,
+                    'last_page'    => $lastPage,
+                    'per_page'     => $perPage,
+                    'total'        => $total,
+                ],
+            ]);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
+        } catch (\Throwable $e) {
+            return $this->serverError($e);
+        }
+    }
+
+    /**
+     * GET /admin/employee-schedules/export  (same filters as the roster, no pagination)
+     * Downloads the schedule board as a CSV file:
+     *
+     *   Department: All Departments
+     *   Date Range: 2026-10-01 to 2026-10-31
+     *   (blank row)
+     *   Employee Name,Oct-01,Oct-02,...
+     *   "BAGUIO, JULIUS V.",OFF,(3) 8:44 PM - 8:44 AM,...
      */
     public function export(Request $request): JsonResponse|StreamedResponse
     {
@@ -79,53 +148,40 @@ class EmployeeScheduleController extends Controller
                 return $invalid;
             }
 
-            $rows = $this->filteredQuery($request)
-                ->get()
-                ->sort(fn ($a, $b) => $this->exportSortKey($a) <=> $this->exportSortKey($b))
-                ->values();
+            $range = $this->rosterRange($request);
 
-            $filename = 'employee-schedules';
-            if ($request->filled('date_from') && $request->filled('date_to')) {
-                $filename .= '_' . $request->date_from . '_to_' . $request->date_to;
+            if ($range instanceof JsonResponse) {
+                return $range;
             }
-            $filename .= '.csv';
 
-            return response()->streamDownload(function () use ($rows) {
+            [$from, $to] = $range;
+            $roster = $this->buildRoster($request, $from, $to);
+            $labels = collect($roster['schedules'])->pluck('label', 'id');
+
+            $filename = 'schedule_' . $from->toDateString() . '_to_' . $to->toDateString() . '.csv';
+
+            return response()->streamDownload(function () use ($roster, $labels, $from, $to) {
                 $out = fopen('php://output', 'w');
 
                 // UTF-8 BOM so Excel shows accents (ñ, é) correctly
                 fwrite($out, "\xEF\xBB\xBF");
 
+                $width = count($roster['dates']) + 1;
+                $padded = fn (array $row) => array_pad($row, $width, '');
+
+                $this->putCsvRow($out, $padded(['Department: ' . $roster['label']]));
+                $this->putCsvRow($out, $padded(['Date Range: ' . $from->toDateString() . ' to ' . $to->toDateString()]));
+                $this->putCsvRow($out, $padded([]));
+
                 $this->putCsvRow($out, [
-                    'Employee ID',
                     'Employee Name',
-                    'Department',
-                    'Unit Section',
-                    'Schedule',
-                    'Shift',
-                    'Time In',
-                    'Time Out',
-                    'Effective From',
-                    'Effective Until',
+                    ...array_map(fn (string $date) => Carbon::parse($date)->format('M-d'), $roster['dates']),
                 ]);
 
-                foreach ($rows as $row) {
-                    $info = $row->employee_information;
-                    $template = $row->schedule_template;
-
+                foreach ($roster['rows'] as $row) {
                     $this->putCsvRow($out, [
-                        $info?->employment_id,
-                        $this->userName($info?->user),
-                        $info?->department?->department_name,
-                        $info?->unit_section?->unit_section_name,
-                        $template?->schedule_name,
-                        $template?->shift,
-                        $template ? Carbon::parse($template->schedule_from)->format('h:i A') : null,
-                        $template ? Carbon::parse($template->schedule_to)->format('h:i A') : null,
-                        $row->effective_date?->format('Y-m-d'),
-                        $row->next_effective_date
-                            ? Carbon::parse($row->next_effective_date)->subDay()->format('Y-m-d')
-                            : 'No end date',
+                        $row['name'],
+                        ...array_map(fn ($id) => $id === null ? 'OFF' : ($labels[$id] ?? 'OFF'), $row['cells']),
                     ]);
                 }
 
@@ -398,18 +454,195 @@ class EmployeeScheduleController extends Controller
     }
 
     /**
-     * CSV order: department, then employee name, then effective date.
+     * The roster / CSV date range. Defaults to the current month, at most 62 days.
+     *
+     * @return array{0: Carbon, 1: Carbon}|JsonResponse
      */
-    private function exportSortKey(EmployeeSchedule $schedule): array
+    private function rosterRange(Request $request): array|JsonResponse
     {
-        $info = $schedule->employee_information;
+        $from = $request->filled('date_from')
+            ? Carbon::createFromFormat('Y-m-d', $request->date_from)->startOfDay()
+            : Carbon::now()->startOfMonth()->startOfDay();
+
+        $to = $request->filled('date_to')
+            ? Carbon::createFromFormat('Y-m-d', $request->date_to)->startOfDay()
+            : Carbon::now()->endOfMonth()->startOfDay();
+
+        if ((int) $from->diffInDays($to) + 1 > self::MAX_ROSTER_DAYS) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Please choose a date range of at most ' . self::MAX_ROSTER_DAYS . ' days.',
+            ], 422);
+        }
+
+        return [$from, $to];
+    }
+
+    /**
+     * Builds the schedule board for the current filters (all pages).
+     *
+     * "cells" has one entry per date: the schedule template id, or null when the employee is OFF.
+     *
+     * @return array{label: string, dates: array<int, string>, schedules: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>}
+     */
+    private function buildRoster(Request $request, Carbon $from, Carbon $to): array
+    {
+        $mode = $request->input('date_mode', 'active');
+
+        $dates = [];
+        for ($day = $from->copy(); $day->lessThanOrEqualTo($to); $day->addDay()) {
+            $dates[] = $day->toDateString();
+        }
+
+        $employees = EmployeeInformation::query()
+            ->with([
+                'user:id,first_name,middle_name,last_name,suffix',
+                'department:id,department_name',
+                'unit_section:id,unit_section_name',
+            ])
+            ->whereHas('user', function ($query) {
+                $query->where('status', User::STATUS_ACTIVE);
+            })
+            ->when($request->filled('department_id'), function ($query) use ($request) {
+                $query->where('department_id', $request->department_id);
+            })
+            ->when($request->filled('unit_section_id'), function ($query) use ($request) {
+                $query->where('unit_section_id', $request->unit_section_id);
+            })
+            ->when($request->filled('search'), function ($query) use ($request) {
+                $search = '%' . $request->search . '%';
+                $query->where(function ($q) use ($search) {
+                    $q->where('employment_id', 'like', $search)
+                        ->orWhereHas('user', function ($u) use ($search) {
+                            $u->where('first_name', 'like', $search)
+                                ->orWhere('middle_name', 'like', $search)
+                                ->orWhere('last_name', 'like', $search);
+                        });
+                });
+            })
+            ->get()
+            ->sortBy(fn ($e) => strtolower(($e->user->last_name ?? '') . ' ' . ($e->user->first_name ?? '')))
+            ->values();
+
+        $assignments = EmployeeSchedule::query()
+            ->with('schedule_template')
+            ->whereIn('employee_id', $employees->pluck('id'))
+            ->whereDate('effective_date', '<=', $to->toDateString())
+            ->orderBy('effective_date')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('employee_id');
+
+        $filterTemplate = $request->filled('schedule_id') ? (int) $request->schedule_id : null;
+
+        $templates = [];
+        $rows = [];
+
+        foreach ($employees as $employee) {
+            $list = $assignments->get($employee->id, collect())->values()->all();
+
+            $byDate = [];
+            if ($mode === 'starts') {
+                foreach ($list as $assignment) {
+                    // a later assignment on the same date replaces the earlier one
+                    $byDate[$assignment->effective_date->format('Y-m-d')] = $assignment;
+                }
+            }
+
+            $cells = [];
+            $pointer = -1; // index of the newest assignment that is already in effect
+
+            foreach ($dates as $date) {
+                if ($mode === 'starts') {
+                    $assignment = $byDate[$date] ?? null;
+                } else {
+                    while (isset($list[$pointer + 1]) && $list[$pointer + 1]->effective_date->format('Y-m-d') <= $date) {
+                        $pointer++;
+                    }
+                    $assignment = $pointer >= 0 ? $list[$pointer] : null;
+                }
+
+                $template = $assignment?->schedule_template;
+
+                if ($template) {
+                    $templates[$template->id] = $template;
+                }
+
+                $cells[] = $template?->id;
+            }
+
+            if ($filterTemplate !== null && ! in_array($filterTemplate, $cells, true)) {
+                continue;
+            }
+
+            $rows[] = [
+                'employee_id'   => $employee->id,
+                'employment_id' => $employee->employment_id,
+                'name'          => $this->rosterName($employee->user),
+                'department'    => $employee->department?->department_name,
+                'unit_section'  => $employee->unit_section?->unit_section_name,
+                'cells'         => $cells,
+            ];
+        }
+
+        $schedules = collect($templates)
+            ->map(function (ScheduleTemplate $t) {
+                $time = $this->timeLabel($t->schedule_from) . ' - ' . $this->timeLabel($t->schedule_to);
+
+                return [
+                    'id'            => $t->id,
+                    'schedule_name' => $t->schedule_name,
+                    'shift'         => $t->shift,
+                    'time'          => $time,
+                    'label'         => '(' . $t->id . ') ' . $time,
+                ];
+            })
+            ->values()
+            ->all();
 
         return [
-            strtolower($info?->department?->department_name ?? ''),
-            strtolower($info?->user?->last_name ?? ''),
-            strtolower($info?->user?->first_name ?? ''),
-            $schedule->effective_date?->format('Y-m-d') ?? '',
+            'label'     => $this->rosterLabel($request),
+            'dates'     => $dates,
+            'schedules' => $schedules,
+            'rows'      => $rows,
         ];
+    }
+
+    private function rosterLabel(Request $request): string
+    {
+        $department = $request->filled('department_id')
+            ? Department::query()->find($request->department_id)?->department_name
+            : null;
+
+        if (! $department) {
+            return 'All Departments';
+        }
+
+        $unit = $request->filled('unit_section_id')
+            ? UnitSection::query()->find($request->unit_section_id)?->unit_section_name
+            : null;
+
+        return $unit ? $department . ' - ' . $unit : $department;
+    }
+
+    // "20:44:00" -> "8:44 PM"
+    private function timeLabel(?string $time): string
+    {
+        return $time ? Carbon::parse($time)->format('g:i A') : '';
+    }
+
+    // "BAGUIO, JULIUS V." (last name, first name, middle initial)
+    private function rosterName(?User $user): string
+    {
+        if (! $user) {
+            return 'Unknown';
+        }
+
+        $middle = trim((string) $user->middle_name);
+        $initial = $middle !== '' ? ' ' . mb_strtoupper(mb_substr($middle, 0, 1)) . '.' : '';
+        $last = trim($user->last_name . ($user->suffix ? ' ' . $user->suffix : ''));
+
+        return $last . ', ' . $user->first_name . $initial;
     }
 
     /**
@@ -419,7 +652,7 @@ class EmployeeScheduleController extends Controller
     private function putCsvRow($handle, array $values): void
     {
         // The explicit empty $escape argument avoids the PHP 8.4 fputcsv deprecation
-        fputcsv($handle, array_map(fn ($value) => $this->csvCell($value), $values), ',', '"', '');
+        fputcsv($handle, array_map(fn ($value) => $this->csvCell($value), $values), ',', '"', '', "\r\n");
     }
 
     /**

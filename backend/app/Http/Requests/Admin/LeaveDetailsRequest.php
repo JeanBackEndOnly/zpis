@@ -67,7 +67,7 @@ class LeaveDetailsRequest extends FormRequest
                     ->whereIn('leave_date', $this->input('dates', []))
                     ->whereHas('leave_detail', function ($query) use ($employee) {
                         $query->where('employee_id', $employee->id)
-                            ->whereIn('leave_status', [LeaveDetail::STATUS_PENDING, LeaveDetail::STATUS_APPROVED]);
+                            ->whereIn('leave_status', LeaveDetail::ACTIVE_STATUSES);
                     })
                     ->orderBy('leave_date')
                     ->get()

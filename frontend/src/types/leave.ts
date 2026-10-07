@@ -3,7 +3,12 @@ import type { ApiResponse, PaginatedResponse } from './api';
 export type LeaveType = 'vacation_leave' | 'sick_leave' | 'special_leave' | 'others_leave';
 
 // Values match the leave_details.leave_status enum on the backend
-export type LeaveStatus = 'pending' | 'approve' | 'disapproved';
+export type LeaveStatus =
+  | 'pending'
+  | 'approve'
+  | 'disapproved'
+  | 'cancellation_requested'
+  | 'cancelled';
 
 export interface LeaveDate {
   id: number;
@@ -24,6 +29,10 @@ export interface LeaveRequest {
   request_date: string; // "YYYY-MM-DD"
   leave_status: LeaveStatus;
   leave_dates: LeaveDate[];
+  review_remark?: string | null;
+  cancel_reason?: string | null;
+  // Only returned by the admin endpoints: true when the logged-in user filed this request
+  is_own?: boolean;
   // Only returned by the admin endpoints
   employee_information?: {
     id: number;
@@ -53,11 +62,7 @@ export interface LeaveRequestPayload {
   department_head: string | null;
 }
 
-export interface LeaveCounts {
-  pending: number;
-  approve: number;
-  disapproved: number;
-}
+export type LeaveCounts = Record<LeaveStatus, number>;
 
 // GET /admin/leave-details also returns the number of requests per status
 export interface LeaveListResponse extends ApiResponse<PaginatedResponse<LeaveRequest>> {

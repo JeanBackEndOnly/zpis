@@ -24,6 +24,7 @@ export const leaveRequestService = {
       })
     ).data;
   },
-  // Withdraw a request that is still pending
-  cancel: async (id: number) => (await api.delete<ApiResponse<null>>(`/leave-requests/${id}`)).data,
+  // Pending: cancelled right away. Approved: a cancellation request is sent to HR (reason required).
+  cancel: async (id: number, reason?: string) =>
+    (await api.put<ApiResponse<null>>(`/leave-requests/${id}/cancel`, { reason: reason || undefined })).data,
 };

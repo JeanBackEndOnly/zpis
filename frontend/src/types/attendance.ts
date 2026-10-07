@@ -25,3 +25,92 @@ export interface AttendanceScanResult {
     status: AttendanceStatus | null;
   } | null;
 }
+
+/* ---------- Admin: attendance logs and DTR (view only) ---------- */
+
+export interface AttendanceLog {
+  id: number;
+  employee_id: number;
+  date: string; // "YYYY-MM-DD"
+  time_in: string | null; // "HH:mm:ss"
+  time_out: string | null;
+  time_in_method: 'fingerprint' | 'face' | null;
+  time_out_method: 'fingerprint' | 'face' | null;
+  attendance_status: AttendanceStatus | null;
+  late_minutes: number;
+  undertime_minutes: number;
+  is_edited: boolean;
+  edit_remark: string | null;
+  employee_information?: {
+    id: number;
+    user_id: number;
+    employment_id: string;
+    user?: {
+      id: number;
+      first_name: string;
+      middle_name: string | null;
+      last_name: string;
+      suffix: string | null;
+    } | null;
+    department?: { id: number; department_name: string } | null;
+    unit_section?: { id: number; unit_section_name: string } | null;
+  } | null;
+}
+
+export type AttendanceSummary = Record<AttendanceStatus, number>;
+
+export interface DtrRow {
+  date: string;
+  day: string; // "Mon"
+  time_in: string | null;
+  time_out: string | null;
+  time_in_method: 'fingerprint' | 'face' | null;
+  time_out_method: 'fingerprint' | 'face' | null;
+  status: AttendanceStatus | null; // null = no log that day
+  late_minutes: number;
+  undertime_minutes: number;
+  worked_minutes: number | null;
+  is_edited: boolean;
+  edit_remark: string | null;
+}
+
+export interface DtrTotals {
+  days_present: number;
+  late_count: number;
+  late_minutes: number;
+  undertime_count: number;
+  undertime_minutes: number;
+  leave_days: number;
+  worked_minutes: number;
+}
+
+export interface Dtr {
+  employee: {
+    id: number;
+    employment_id: string;
+    user?: {
+      first_name: string;
+      middle_name: string | null;
+      last_name: string;
+      suffix: string | null;
+    } | null;
+    department?: { id: number; department_name: string } | null;
+    unit_section?: { id: number; unit_section_name: string } | null;
+    position?: { id: number; position_title: string } | null;
+  };
+  date_from: string;
+  date_to: string;
+  rows: DtrRow[];
+  totals: DtrTotals;
+}
+
+export interface AttendanceEmployeeOption {
+  id: number;
+  employment_id: string;
+  user?: {
+    first_name: string;
+    middle_name: string | null;
+    last_name: string;
+    suffix: string | null;
+  } | null;
+}

@@ -14,6 +14,7 @@ use App\Http\Controllers\AttendanceKioskController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\Admin\AnnouncementController;
+use App\Http\Controllers\Admin\AttendanceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -43,7 +44,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     // Employee self-service: file and follow your own leave requests
     Route::apiResource('leave-requests', LeaveRequestController::class)
         ->parameters(['leave-requests' => 'leave_detail'])
-        ->only(['index', 'store', 'show', 'destroy']);
+        ->only(['index', 'store', 'show']);
+
+    // Cancel instead of delete: pending -> cancelled, approved -> cancellation requested
+    Route::put('leave-requests/{leave_detail}/cancel', [LeaveRequestController::class, 'cancel'])
+        ->whereNumber('leave_detail')
+        ->name('leave-requests.cancel');
 
     // Accounts: Admin and HR (UserPolicy decides who can do what)
     Route::prefix('admin')->group(function () {
@@ -54,6 +60,24 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::apiResource('departments', DepartmentsController::class)->only(['index', 'show']);
         Route::apiResource('unit-sections', UnitSectionController::class)->only(['index', 'show']);
         Route::apiResource('positions', PositionController::class)->only(['index', 'show']);
+
+        // Attendance: Admin and HR can view logs and the DTR by date range (view only here)
+        Route::get('attendance', [AttendanceController::class, 'index'])->name('attendance.index');
+        Route::get('attendance/dtr', [AttendanceController::class, 'dtr'])->name('attendance.dtr');
+        Route::get('attendance/employees', [AttendanceController::class, 'employees'])->name('attendance.employees');
+
+        // Leave: Admin and HR can view all (read only for admin). LeaveDetailPolicy decides who
+        // may approve / disapprove / void (HR only, never your own request). No hard delete.
+        Route::apiResource('leave-details', LeaveDetailsController::class)
+            ->parameters(['leave-details' => 'leave_detail'])
+            ->only(['index', 'show']);
+
+        Route::put('leave-details/{leave_detail}/approve', [LeaveDetailsController::class, 'approve'])
+            ->whereNumber('leave_detail')->name('leave-details.approve');
+        Route::put('leave-details/{leave_detail}/disapprove', [LeaveDetailsController::class, 'disapprove'])
+            ->whereNumber('leave_detail')->name('leave-details.disapprove');
+        Route::put('leave-details/{leave_detail}/void', [LeaveDetailsController::class, 'void'])
+            ->whereNumber('leave_detail')->name('leave-details.void');
     });
 
     // Admin-only routes
@@ -79,19 +103,6 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->parameters(['schedules' => 'schedule_template'])
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
-            // Leave requests: review, approve, disapprove, delete
-            Route::apiResource('leave-details', LeaveDetailsController::class)
-                ->parameters(['leave-details' => 'leave_detail'])
-                ->only(['index', 'show', 'destroy']);
-
-            Route::put('leave-details/{leave_detail}/approve', [LeaveDetailsController::class, 'approve'])
-                ->whereNumber('leave_detail')
-                ->name('leave-details.approve');
-
-            Route::put('leave-details/{leave_detail}/disapprove', [LeaveDetailsController::class, 'disapprove'])
-                ->whereNumber('leave_detail')
-                ->name('leave-details.disapprove');
-
             // Personnel 201 files: every employee's documents
             Route::prefix('personnel-201-files')
                 ->name('personnel-201-files.')
@@ -115,6 +126,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::apiResource('employee-schedules', EmployeeScheduleController::class)
                 ->parameters(['employee-schedules' => 'employee_schedule'])
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
+
+            Route::get('employee-schedules/employees', [EmployeeScheduleController::class, 'employees']);
+            Route::get('employee-schedules/roster', [EmployeeScheduleController::class, 'roster']);
+            Route::get('employee-schedules/export', [EmployeeScheduleController::class, 'export']);
 
             // Employee profile page: one GET loads everything, one PUT per tab
             Route::prefix('employees/{user}')

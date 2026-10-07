@@ -18,11 +18,11 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 interface Props {
   leave: LeaveRequest | null;
   onClose: () => void;
-  onApprove: (leave: LeaveRequest) => void;
-  onDisapprove: (leave: LeaveRequest) => void;
+  // Only for the admin's OWN request: cancel it (or request its cancellation once approved)
+  onCancel: (leave: LeaveRequest) => void;
 }
 
-export default function LeaveDetailModal({ leave, onClose, onApprove, onDisapprove }: Props) {
+export default function LeaveDetailModal({ leave, onClose, onCancel }: Props) {
   const info = leave?.employee_information;
 
   return (
@@ -63,13 +63,25 @@ export default function LeaveDetailModal({ leave, onClose, onApprove, onDisappro
             </div>
           </div>
 
+          {leave.review_remark && (
+            <div className="mt-5">
+              <p className="text-xs text-gray-500">Reviewer remark</p>
+              <p className="mt-0.5 text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{leave.review_remark}</p>
+            </div>
+          )}
+          {leave.cancel_reason && (
+            <div className="mt-5">
+              <p className="text-xs text-gray-500">Cancellation reason</p>
+              <p className="mt-0.5 text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{leave.cancel_reason}</p>
+            </div>
+          )}
+
           <div className="mt-6 flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>Close</Button>
-            {leave.leave_status === 'pending' && (
-              <>
-                <Button variant="danger" onClick={() => onDisapprove(leave)}>Disapprove</Button>
-                <Button variant="success" onClick={() => onApprove(leave)}>Approve</Button>
-              </>
+            {leave.is_own && (leave.leave_status === 'pending' || leave.leave_status === 'approve') && (
+              <Button variant="danger" onClick={() => onCancel(leave)}>
+                {leave.leave_status === 'approve' ? 'Request cancellation' : 'Cancel request'}
+              </Button>
             )}
           </div>
         </div>

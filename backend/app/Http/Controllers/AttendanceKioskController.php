@@ -166,12 +166,18 @@ class AttendanceKioskController extends Controller
                 $late = $template !== null
                     && $now->greaterThan(Carbon::parse($template->schedule_from)->addMinutes($graceMinutes));
 
+                // Minutes late, counted from the start of the schedule (feeds the late deduction)
+                $lateMinutes = $late
+                    ? max(0, (int) floor(abs(Carbon::parse($template->schedule_from)->diffInMinutes($now, false))))
+                    : 0;
+
                 $row = Attendance::create([
                     'employee_id' => $employee->id,
                     'date' => $today,
                     'time_in' => $now->format('H:i:s'),
                     'time_in_method' => $method,
                     'attendance_status' => $late ? 'late' : 'present',
+                    'late_minutes' => $lateMinutes,
                 ]);
 
                 return 'time_in';
@@ -195,12 +201,16 @@ class AttendanceKioskController extends Controller
 
             // Time out. Leaving before the end of the schedule counts as undertime (unless already late).
             $status = $row->attendance_status;
-            if ($status === 'present' && $template !== null) {
+            $undertimeMinutes = 0;
+            if ($template !== null) {
                 $from = Carbon::parse($template->schedule_from);
                 $to = Carbon::parse($template->schedule_to);
                 // Skip night shifts that end after midnight
                 if ($to->greaterThan($from) && $now->lessThan($to)) {
-                    $status = 'undertime';
+                    $undertimeMinutes = (int) floor(abs($now->diffInMinutes($to, false)));
+                    if ($status === 'present') {
+                        $status = 'undertime';
+                    }
                 }
             }
 
@@ -208,6 +218,7 @@ class AttendanceKioskController extends Controller
                 'time_out' => $now->format('H:i:s'),
                 'time_out_method' => $method,
                 'attendance_status' => $status,
+                'undertime_minutes' => $undertimeMinutes,
             ]);
 
             return 'time_out';

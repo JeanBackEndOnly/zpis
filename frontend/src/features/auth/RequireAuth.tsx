@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import LoadingScreen from '../../components/Loading/LoadingScreen';
 import type { UserRole } from '../../types/user';
 import { useAuth } from './useAuth';
 
@@ -11,7 +12,7 @@ export default function RequireAuth({ roles }: Props) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
-  if (loading) return <p className="center">Loading...</p>;
+  if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
   if (roles && !roles.includes(user.user_role)) return <Navigate to="/" replace />;
 

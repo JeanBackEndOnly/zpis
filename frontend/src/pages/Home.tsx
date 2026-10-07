@@ -1,40 +1,105 @@
-import { Link } from 'react-router-dom';
+import { CalendarDays, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import Button from '../components/Button/Button';
 import { useAuth } from '../features/auth/useAuth';
+import type { UserRole } from '../types/user';
+
+const HOSPITAL_NAME = "Zamboanga Puericulture Maternity & Children's Hospital";
+
+const roleLabels: Record<UserRole, string> = {
+  admin: 'Administrator',
+  hr: 'Human Resources',
+  payroll: 'Payroll',
+  head: 'Department Head',
+  employee: 'Employee',
+};
 
 export default function Home() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const role = user?.user_role;
+  const isStaffPanelUser = role === 'admin' || role === 'hr';
+
+  // Admin and HR manage their own leave inside the admin panel (Leave Management).
+  // Every other role has no panel, so this page is their way into "My leave requests".
+  const showMyLeave = !!role && !isStaffPanelUser;
+
+  async function handleLogout() {
+    if (signingOut) return;
+    setSigningOut(true);
+    await logout(); // revokes the token on the server, then clears it locally
+    // replace: the Back button must not return to a signed-in page
+    navigate('/login', { replace: true });
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-lg font-semibold text-red-700">
-          {(user?.email ?? '?').slice(0, 2).toUpperCase()}
-        </div>
-        <h2 className="text-xl font-semibold">Welcome</h2>
-        <p className="mt-1 text-sm text-gray-500">{user?.email}</p>
-        <p className="mt-3 inline-block rounded-full bg-red-50 px-3 py-1 text-xs font-medium capitalize text-red-700">
-          {user?.user_role}
-        </p>
+    <div className="flex min-h-screen flex-col bg-gray-50">
+      <main className="flex flex-1 items-center justify-center p-6">
+        <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="h-1.5 bg-red-600" />
 
-        <div className="mt-6 flex flex-col gap-2">
-          <Link
-            to="/leave"
-            className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-          >
-            My leave requests
-          </Link>
-          {(user?.user_role === 'admin' || user?.user_role === 'hr') && (
-            <Link
-              to="/admin"
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
-            >
-              {user.user_role === 'hr' ? 'Go to HR panel' : 'Go to admin panel'}
-            </Link>
-          )}
-          <Button variant="secondary" onClick={logout}>Logout</Button>
+          <div className="p-8">
+            <div className="flex flex-col items-center text-center">
+              <img src="/logo.jpg" alt={`${HOSPITAL_NAME} logo`} className="h-20 w-20 object-contain" />
+              <p className="mt-3 text-xs font-semibold uppercase leading-snug tracking-wide text-red-700">
+                {HOSPITAL_NAME}
+              </p>
+              <p className="mt-1 text-sm text-gray-500">Human Resources Portal</p>
+            </div>
+
+            <div className="my-6 border-t border-gray-100" />
+
+            <div className="text-center">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Signed in as</p>
+              <p className="mt-1 break-all text-base font-semibold text-gray-900">{user?.email}</p>
+              {role && (
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {roleLabels[role] ?? role}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-8 flex flex-col gap-3">
+              {isStaffPanelUser && (
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  {role === 'hr' ? 'Continue to HR panel' : 'Continue to admin panel'}
+                </Link>
+              )}
+
+              {showMyLeave && (
+                <Link
+                  to="/leave"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
+                >
+                  <CalendarDays className="h-4 w-4" />
+                  My leave requests
+                </Link>
+              )}
+
+              <Button variant="secondary" className="py-2.5" onClick={handleLogout} loading={signingOut}>
+                <LogOut className="h-4 w-4" />
+                Sign out
+              </Button>
+            </div>
+
+            <p className="mt-6 text-center text-xs text-gray-400">
+              Signing out ends your session on this device. Always sign out when using a shared computer.
+            </p>
+          </div>
         </div>
-      </div>
+      </main>
+
+      <footer className="px-4 pb-6 text-center text-xs text-gray-400">
+        &copy; {new Date().getFullYear()} {HOSPITAL_NAME}
+      </footer>
     </div>
   );
 }
