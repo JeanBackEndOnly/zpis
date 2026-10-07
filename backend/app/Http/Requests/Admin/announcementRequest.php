@@ -4,10 +4,9 @@ namespace App\Http\Requests\Admin;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Validator;
 
 /**
- * The "Create announcement" form.
+ * The "Create / Edit announcement" form.
  * The employee_id is NOT sent by the client:
  * the server gets it from the authenticated employee.
  */
@@ -24,29 +23,15 @@ class AnnouncementRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'announcement_title' => [
-                'required',
-                'string',
-                'max:255',
-            ],
+            'announcement_title'       => ['required', 'string', 'max:255'],
+            'announcement_description' => ['required', 'string'],
 
-            'announcement_description' => [
-                'required',
-                'string',
-            ],
+            'announcement_files'   => ['nullable', 'array', 'max:6'],
+            'announcement_files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
 
-            'announcement_files' => [
-                'nullable',
-                'array',
-                'max:6',
-            ],
-
-            'announcement_files.*' => [
-                'required',
-                'file',
-                'mimes:pdf,jpg,jpeg,png',
-                'max:5120',
-            ],
+            // Existing attachments to delete while editing
+            'remove_file_ids'   => ['nullable', 'array'],
+            'remove_file_ids.*' => ['integer'],
         ];
     }
 
@@ -64,7 +49,7 @@ class AnnouncementRequest extends FormRequest
             'announcement_description.string'   => 'The announcement description must be valid text.',
 
             'announcement_files.array' => 'The announcement files must be submitted as a list of files.',
-            'announcement_files.max'   => 'You can upload at most 5 files.',
+            'announcement_files.max'   => 'You can upload at most 6 files.',
 
             'announcement_files.*.required' => 'The uploaded file is required.',
             'announcement_files.*.file'     => 'Each announcement attachment must be a valid file.',

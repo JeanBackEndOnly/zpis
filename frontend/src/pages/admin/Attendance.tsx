@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Printer, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AttendanceStatusBadge from '../../components/admin/attendance/AttendanceStatusBadge';
 import Button from '../../components/Button/Button';
@@ -8,6 +8,7 @@ import { attendanceStatusLabels, formatMinutes, formatTime } from '../../lib/att
 import { formatDate, rangeFor, currentMonth, type RangeKey } from '../../lib/dateRange';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
+import { printDtr } from '../../lib/printDtr';
 import { adminAttendanceService } from '../../services/admin/attendanceService';
 import { departmentService } from '../../services/admin/departmentService';
 import type { Department } from '../../types/admin/organization';
@@ -359,15 +360,23 @@ function DtrView() {
         <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           {dtr && (
             <div className="border-b border-gray-100 p-4">
-              <p className="font-semibold">{fullName(dtr.employee.user)}</p>
-              <p className="text-sm text-gray-500">
-                {dtr.employee.employment_id} · {dtr.employee.department?.department_name ?? '—'}
-                {dtr.employee.unit_section ? ` · ${dtr.employee.unit_section.unit_section_name}` : ''}
-                {dtr.employee.position ? ` · ${dtr.employee.position.position_title}` : ''}
-              </p>
-              <p className="mt-1 text-xs text-gray-500">
-                {formatDate(dtr.date_from)} – {formatDate(dtr.date_to)}
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-semibold">{fullName(dtr.employee.user)}</p>
+                  <p className="text-sm text-gray-500">
+                    {dtr.employee.employment_id} · {dtr.employee.department?.department_name ?? '—'}
+                    {dtr.employee.unit_section ? ` · ${dtr.employee.unit_section.unit_section_name}` : ''}
+                    {dtr.employee.position ? ` · ${dtr.employee.position.position_title}` : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {formatDate(dtr.date_from)} – {formatDate(dtr.date_to)}
+                  </p>
+                </div>
+                <Button variant="secondary" onClick={() => printDtr(dtr)} disabled={loading}>
+                  <Printer className="h-4 w-4" />
+                  Print DTR
+                </Button>
+              </div>
 
               <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
                 {[

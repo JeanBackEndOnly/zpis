@@ -12,7 +12,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Announcement management for authenticated employees/admin users.
@@ -25,20 +24,27 @@ class AnnouncementController extends Controller
     use AuthorizesRequests;
 
     private const RELATIONS = [
-        'employee_information',
+        'employee_information.user:id,first_name,middle_name,last_name,suffix',
         'announcement_files',
     ];
 
     /**
-     * GET /announcements
-     *
-     * Retrieve announcements, newest first.
+     * GET /admin/announcements
      */
     public function index(Request $request): JsonResponse
     {
         try {
+            $this->authorize('viewAny', Announcement::class);
+
             $announcements = Announcement::query()
                 ->with(self::RELATIONS)
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    $search = '%' . $request->search . '%';
+                    $query->where(function ($q) use ($search) {
+                        $q->where('announcement_title', 'like', $search)
+                          ->orWhere('announcement_description', 'like', $search);
+                    });
+                })
                 ->orderByDesc('id')
                 ->paginate($request->integer('per_page', 10));
 
@@ -47,15 +53,15 @@ class AnnouncementController extends Controller
                 'message' => 'Announcements retrieved successfully.',
                 'data'    => $announcements,
             ]);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }
     }
 
     /**
-     * POST /announcements
-     *
-     * Create a new announcement.
+     * POST /admin/announcements
      */
     public function store(AnnouncementRequest $request): JsonResponse
     {
@@ -80,21 +86,7 @@ class AnnouncementController extends Controller
                     'announcement_description' => $data['announcement_description'],
                 ]);
 
-                if ($request->hasFile('announcement_files')) {
-                    foreach ($request->file('announcement_files') as $file) {
-                        $fileName = $file->getClientOriginalName();
-
-                        $filePath = $file->store(
-                            'announcements',
-                            'public'
-                        );
-
-                        $announcement->announcement_files()->create([
-                            'file_name'         => $fileName,
-                            'announcement_file' => $filePath,
-                        ]);
-                    }
-                }
+                $this->storeFiles($request, $announcement);
 
                 return $announcement;
             });
@@ -112,9 +104,7 @@ class AnnouncementController extends Controller
     }
 
     /**
-     * GET /announcements/{announcement}
-     *
-     * Retrieve a single announcement.
+     * GET /admin/announcements/{announcement}
      */
     public function show(Announcement $announcement): JsonResponse
     {
@@ -134,44 +124,50 @@ class AnnouncementController extends Controller
     }
 
     /**
-     * PUT/PATCH /announcements/{announcement}
-     *
-     * Update an announcement.
+     * PUT /admin/announcements/{announcement}
+     * (the browser sends POST + _method=PUT because of the file upload)
      */
-    public function update(
-        AnnouncementRequest $request,
-        Announcement $announcement
-    ): JsonResponse {
+    public function update(AnnouncementRequest $request, Announcement $announcement): JsonResponse
+    {
         try {
             $this->authorize('update', $announcement);
 
             $data = $request->validated();
 
-            DB::transaction(function () use ($announcement, $data, $request) {
+            $removeIds = $data['remove_file_ids'] ?? [];
+
+            // Keep the total number of attachments within the limit of 6
+            $remaining = $announcement->announcement_files()->whereNotIn('id', $removeIds)->count();
+            $incoming  = count($request->file('announcement_files', []));
+
+            if ($remaining + $incoming > 6) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'An announcement can have at most 6 attachments.',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($announcement, $data, $request, $removeIds) {
                 $announcement->update([
                     'announcement_title'       => $data['announcement_title'],
                     'announcement_description' => $data['announcement_description'],
                 ]);
 
-                /*
-                 * If new files are uploaded, add them to the existing files.
-                 * Existing files are not automatically deleted.
-                 */
-                if ($request->hasFile('announcement_files')) {
-                    foreach ($request->file('announcement_files') as $file) {
-                        $fileName = $file->getClientOriginalName();
-
-                        $filePath = $file->store(
-                            'announcements',
-                            'public'
-                        );
-
-                        $announcement->announcement_files()->create([
-                            'file_name'         => $fileName,
-                            'announcement_file' => $filePath,
-                        ]);
-                    }
+                // Delete the attachments the admin removed
+                if ($removeIds) {
+                    $announcement->announcement_files()
+                        ->whereIn('id', $removeIds)
+                        ->get()
+                        ->each(function ($file) {
+                            if ($file->announcement_file) {
+                                Storage::disk('public')->delete($file->announcement_file);
+                            }
+                            $file->delete();
+                        });
                 }
+
+                // New files are added to the existing ones
+                $this->storeFiles($request, $announcement);
             });
 
             return response()->json([
@@ -187,9 +183,7 @@ class AnnouncementController extends Controller
     }
 
     /**
-     * DELETE /announcements/{announcement}
-     *
-     * Delete an announcement and its uploaded files.
+     * DELETE /admin/announcements/{announcement}
      */
     public function destroy(Announcement $announcement): JsonResponse
     {
@@ -201,9 +195,7 @@ class AnnouncementController extends Controller
 
                 foreach ($announcement->announcement_files as $file) {
                     if ($file->announcement_file) {
-                        Storage::disk('public')->delete(
-                            $file->announcement_file
-                        );
+                        Storage::disk('public')->delete($file->announcement_file);
                     }
                 }
 
@@ -222,8 +214,22 @@ class AnnouncementController extends Controller
     }
 
     /**
-     * Return a forbidden JSON response.
+     * Save the uploaded files of the request under the announcement.
      */
+    private function storeFiles(AnnouncementRequest $request, Announcement $announcement): void
+    {
+        if (! $request->hasFile('announcement_files')) {
+            return;
+        }
+
+        foreach ($request->file('announcement_files') as $file) {
+            $announcement->announcement_files()->create([
+                'file_name'         => $file->getClientOriginalName(),
+                'announcement_file' => $file->store('announcements', 'public'),
+            ]);
+        }
+    }
+
     private function forbidden(): JsonResponse
     {
         return response()->json([
@@ -232,14 +238,9 @@ class AnnouncementController extends Controller
         ], 403);
     }
 
-    /**
-     * Return a server error JSON response.
-     */
     private function serverError(\Throwable $e): JsonResponse
     {
-        Log::error($e->getMessage(), [
-            'exception' => $e,
-        ]);
+        Log::error($e->getMessage(), ['exception' => $e]);
 
         return response()->json([
             'status'  => 0,

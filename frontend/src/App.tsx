@@ -23,13 +23,14 @@ import Attendance from './pages/admin/Attendance';
 import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
 import MyPersonnelFile from './pages/admin/MyPersonnelFile';
+import Announcements from './pages/admin/Announcements';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
   { path: 'overtime', title: 'Overtime' },
   { path: 'payroll', title: 'Payroll' },
   { path: 'payslip', title: 'Payslip' },
-  { path: 'announcements', title: 'Announcements' },
+  // { path: 'announcements', title: 'Announcements' },
   { path: 'account-settings', title: 'Account Settings' },
 ];
 
@@ -75,6 +76,7 @@ export default function App() {
                   <Route path="employee-schedules" element={<EmployeeSchedules />} />
                   <Route path="leave-management" element={<LeaveManagement />} />
                   <Route path="attendance" element={<Attendance />} />
+                  <Route path="announcements" element={<Announcements />} />
                   {comingSoon.map((page) => (
                     <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                   ))}
