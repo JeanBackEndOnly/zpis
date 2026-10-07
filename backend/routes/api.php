@@ -10,11 +10,11 @@ use App\Http\Controllers\Admin\LeaveDetailsController;
 use App\Http\Controllers\Admin\Personnel201FilesController;
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\BiometricController;
+use App\Http\Controllers\Admin\AnnouncementController;
+use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\AttendanceKioskController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
-use App\Http\Controllers\Admin\AnnouncementController;
-use App\Http\Controllers\Admin\AttendanceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
