@@ -49,7 +49,7 @@ export const adminNav: NavItem[] = [
     ],
   },
   { label: 'Leave Management', icon: CalendarDays, to: '/admin/leave-management' },
-  { label: 'Overtime', icon: Clock, to: '/admin/overtime' },
+  { label: 'Overtime', icon: Clock, to: '/admin/overtime', roles: ['admin', 'hr'] },
   { label: 'Payroll', icon: Wallet, to: '/admin/payroll' },
   { label: 'Payslip', icon: Receipt, to: '/admin/payslip' },
   {

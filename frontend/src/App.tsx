@@ -30,10 +30,11 @@ import BiometricVerify from './pages/admin/BiometricVerify';
 import Personnel201Files from './pages/admin/Personnel201Files';
 import MyPersonnelFile from './pages/admin/MyPersonnelFile';
 import Announcements from './pages/admin/Announcements';
+import OvertimeManagement from './pages/admin/OvertimeManagement';
+import MyOvertime from './pages/MyOvertime';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
-  { path: 'overtime', title: 'Overtime' },
   { path: 'payroll', title: 'Payroll' },
   { path: 'payslip', title: 'Payslip' },
   // { path: 'announcements', title: 'Announcements' },
@@ -60,6 +61,7 @@ export default function App() {
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Home />} />
               <Route path="/leave" element={<MyLeave />} />
+              <Route path="/overtime" element={<MyOvertime />} />
             </Route>
 
             <Route element={<RequireAuth roles={['admin', 'hr']} />}>
@@ -68,6 +70,7 @@ export default function App() {
                 {/* Admin and HR */}
                 <Route path="employees" element={<Employees />} />
                 <Route path="biometric-verify" element={<BiometricVerify />} />
+                <Route path="overtime" element={<OvertimeManagement />} />
 
                 {/* Admin only (HR pages are added as each module is opened to HR) */}
                 <Route element={<RequireAuth roles={['admin']} />}>

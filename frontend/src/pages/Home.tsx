@@ -1,4 +1,4 @@
-import { CalendarDays, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import { CalendarDays, Clock, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Button from '../components/Button/Button';
@@ -84,11 +84,11 @@ export default function Home() {
 
               {showMyLeave && (
                 <Link
-                  to="/leave"
+                  to="/overtime"
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
                 >
-                  <CalendarDays className="h-4 w-4" />
-                  My leave requests
+                  <Clock className="h-4 w-4" />
+                  My overtime requests
                 </Link>
               )}
 

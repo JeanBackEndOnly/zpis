@@ -40,6 +40,7 @@ use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 use App\Http\Controllers\AttendanceKioskController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
+use App\Http\Controllers\OvertimeRequestController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
