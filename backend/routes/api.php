@@ -36,6 +36,7 @@ use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 // ---------------------------------------------------------------------------
 // Shared / public controllers
 // ---------------------------------------------------------------------------
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AttendanceKioskController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\LeaveRequestController;
@@ -66,6 +67,15 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         $user = $request->user();
 
         return array_merge($user->toArray(), ['full_name' => $user->full_name]);
+    });
+
+    // Account Settings (every role): own profile + change password
+    Route::prefix('account')->name('account.')->group(function () {
+        Route::get('profile', [AccountController::class, 'show'])->name('profile.show');
+        Route::put('profile', [AccountController::class, 'updateProfile'])->name('profile.update');
+        Route::put('password', [AccountController::class, 'changePassword'])
+            ->middleware('throttle:6,1')
+            ->name('password.update');
     });
 
     // Employee self-service (every role, incl. Admin and HR): file and follow your own leave requests

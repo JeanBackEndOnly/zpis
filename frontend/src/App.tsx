@@ -31,6 +31,7 @@ import Personnel201Files from './pages/admin/Personnel201Files';
 import MyPersonnelFile from './pages/admin/MyPersonnelFile';
 import Announcements from './pages/admin/Announcements';
 import OvertimeManagement from './pages/admin/OvertimeManagement';
+import AccountSettings from './pages/admin/AccountSettings';
 import MyOvertime from './pages/MyOvertime';
 
 // Modules that are in the menu but not built yet
@@ -38,7 +39,6 @@ const comingSoon = [
   { path: 'payroll', title: 'Payroll' },
   { path: 'payslip', title: 'Payslip' },
   // { path: 'announcements', title: 'Announcements' },
-  { path: 'account-settings', title: 'Account Settings' },
 ];
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
@@ -86,6 +86,7 @@ export default function App() {
                   <Route path="leave-management" element={<LeaveManagement />} />
                   <Route path="attendance" element={<Attendance />} />
                   <Route path="announcements" element={<Announcements />} />
+                  <Route path="account-settings" element={<AccountSettings />} />
                   {comingSoon.map((page) => (
                     <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                   ))}
