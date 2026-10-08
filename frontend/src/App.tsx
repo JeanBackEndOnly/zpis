@@ -39,6 +39,11 @@ import HrEmployeeProfile from './pages/hr/EmployeeProfile';
 import HrPersonnel201Files from './pages/hr/Personnel201Files';
 import HrEmployeeFiles from './pages/hr/EmployeeFiles';
 import HrMyPersonnelFile from './pages/hr/MyPersonnelFile';
+import HrDepartments from './pages/hr/Departments';
+import HrUnitSections from './pages/hr/UnitSections';
+import HrPositions from './pages/hr/Positions';
+import HrLeaveRequests from './pages/hr/LeaveRequests';
+import HrMyLeave from './pages/hr/MyLeave';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
@@ -48,7 +53,7 @@ const comingSoon = [
 ];
 
 // HR pages that are already built (they are skipped in the "coming soon" list below)
-const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files'];
+const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files', 'departments', 'unit-sections', 'positions', 'leave-management', 'my-leave'];
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -114,6 +119,11 @@ export default function App() {
                 <Route path="my-201-file" element={<HrMyPersonnelFile />} />
                 <Route path="personnel-201-files" element={<HrPersonnel201Files />} />
                 <Route path="personnel-201-files/:id" element={<HrEmployeeFiles />} />
+                <Route path="departments" element={<HrDepartments />} />
+                <Route path="unit-sections" element={<HrUnitSections />} />
+                <Route path="positions" element={<HrPositions />} />
+                <Route path="leave-management" element={<HrLeaveRequests />} />
+                <Route path="my-leave" element={<HrMyLeave />} />
                 {hrPages
                   .filter((page) => !hrBuiltPages.includes(page.path))
                   .map((page) => (
