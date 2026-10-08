@@ -25,6 +25,9 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
+    // Always include the computed full name in JSON responses
+    protected $appends = ['full_name'];
+
     // Roles
     public const ROLE_ADMIN    = 'admin';
     public const ROLE_HR       = 'hr';

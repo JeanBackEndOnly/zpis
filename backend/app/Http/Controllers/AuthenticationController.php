@@ -17,7 +17,7 @@ class AuthenticationController extends Controller
         ]);
 
         // Only load what login needs. Skips the large encrypted biometric columns.
-        $user = User::select(['id', 'email', 'password', 'user_role', 'status'])
+        $user = User::select(['id', 'first_name', 'middle_name', 'last_name', 'suffix', 'email', 'password', 'user_role', 'status'])
             ->where('email', $credentials['email'])
             ->first();
 
@@ -41,6 +41,7 @@ class AuthenticationController extends Controller
             'token'      => $token,
             'user'       => [
                 'id'        => $user->id,
+                'full_name' => $user->full_name,
                 'email'     => $user->email,
                 'user_role' => $user->user_role,
                 'status'    => $user->status,

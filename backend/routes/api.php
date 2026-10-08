@@ -63,7 +63,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::post('/logout', [AuthenticationController::class, 'logout']);
 
     Route::get('/user', function (Request $request) {
-        return $request->user();
+        $user = $request->user();
+
+        return array_merge($user->toArray(), ['full_name' => $user->full_name]);
     });
 
     // Employee self-service (every role, incl. Admin and HR): file and follow your own leave requests

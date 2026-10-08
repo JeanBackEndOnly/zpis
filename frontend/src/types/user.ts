@@ -3,6 +3,7 @@ export type UserStatus = 'Active' | 'Deactivated' | 'Inactive';
 
 export interface User {
   id: number;
+  full_name: string;
   email: string;
   user_role: UserRole;
   status: UserStatus;

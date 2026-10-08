@@ -30,7 +30,7 @@ export default function Dashboard() {
     <div>
       <div className="mb-6 rounded-2xl bg-red-600 p-6 text-white">
         <h2 className="text-2xl font-semibold tracking-tight">Dashboard</h2>
-        <p className="mt-1 text-sm text-red-100">Welcome back, {user?.email}</p>
+        <p className="mt-1 text-sm text-red-100">Welcome back, {user?.full_name ?? user?.email}</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

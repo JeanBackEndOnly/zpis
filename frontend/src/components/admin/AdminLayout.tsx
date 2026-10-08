@@ -20,7 +20,12 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const initials = (user?.email ?? '?').slice(0, 2).toUpperCase();
+  const initials = (user?.full_name
+    ? (() => {
+        const parts = user.full_name.trim().split(/\s+/);
+        return `${parts[0][0] ?? ''}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toUpperCase();
+      })()
+    : (user?.email ?? '?').slice(0, 2).toUpperCase());
 
   async function handleLogout() {
     await logout();
@@ -74,7 +79,7 @@ export default function AdminLayout() {
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-xs font-semibold text-red-700">
               {initials}
             </div>
-            <span className="hidden text-sm text-gray-600 sm:block">{user?.email}</span>
+            <span className="hidden text-sm text-gray-600 sm:block">{user?.full_name ?? user?.email}</span>
             <Button variant="secondary" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
               Logout

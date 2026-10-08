@@ -85,7 +85,6 @@ export default function Employees() {
                 ) : (
                   <span className="block truncate font-medium">{r.full_name}</span>
                 )}
-                <p className="truncate text-xs text-gray-500">{r.email}</p>
               </div>
             </div>
           ),
