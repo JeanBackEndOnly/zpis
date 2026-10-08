@@ -13,6 +13,7 @@ export interface PersonnelFile {
   file_name: string;
   file_type: PersonnelFileType;
   extension: string; // "pdf", "jpg", ...
+  is_protected: boolean; // protected documents can only be removed by an admin
   created_at: string;
   updated_at: string;
 }

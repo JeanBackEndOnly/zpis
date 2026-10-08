@@ -33,6 +33,12 @@ import Announcements from './pages/admin/Announcements';
 import OvertimeManagement from './pages/admin/OvertimeManagement';
 import AccountSettings from './pages/admin/AccountSettings';
 import MyOvertime from './pages/MyOvertime';
+import Accounts from './pages/hr/Accounts';
+import HrEmployeeProfiles from './pages/hr/EmployeeProfiles';
+import HrEmployeeProfile from './pages/hr/EmployeeProfile';
+import HrPersonnel201Files from './pages/hr/Personnel201Files';
+import HrEmployeeFiles from './pages/hr/EmployeeFiles';
+import HrMyPersonnelFile from './pages/hr/MyPersonnelFile';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
@@ -40,6 +46,9 @@ const comingSoon = [
   { path: 'payslip', title: 'Payslip' },
   // { path: 'announcements', title: 'Announcements' },
 ];
+
+// HR pages that are already built (they are skipped in the "coming soon" list below)
+const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files'];
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -94,13 +103,22 @@ export default function App() {
               </Route>
             </Route>
 
-            {/* HR panel (all pages are coming soon for now) */}
+            {/* HR panel (built pages first, the rest are coming soon for now) */}
             <Route element={<RequireAuth roles={['hr']} />}>
               <Route path="/hr" element={<HrLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
-                {hrPages.map((page) => (
-                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                ))}
+                <Route path="accounts" element={<Accounts />} />
+                <Route path="employees" element={<HrEmployeeProfiles />} />
+                <Route path="employees/:id" element={<HrEmployeeProfile />} />
+                <Route path="biometric-verify" element={<BiometricVerify />} />
+                <Route path="my-201-file" element={<HrMyPersonnelFile />} />
+                <Route path="personnel-201-files" element={<HrPersonnel201Files />} />
+                <Route path="personnel-201-files/:id" element={<HrEmployeeFiles />} />
+                {hrPages
+                  .filter((page) => !hrBuiltPages.includes(page.path))
+                  .map((page) => (
+                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                  ))}
               </Route>
             </Route>
 
