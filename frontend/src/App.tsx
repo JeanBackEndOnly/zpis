@@ -44,6 +44,8 @@ import HrUnitSections from './pages/hr/UnitSections';
 import HrPositions from './pages/hr/Positions';
 import HrLeaveRequests from './pages/hr/LeaveRequests';
 import HrMyLeave from './pages/hr/MyLeave';
+import HrOvertimeRequests from './pages/hr/OvertimeRequests';
+import HrMyOvertime from './pages/hr/MyOvertime';
 
 // Modules that are in the menu but not built yet
 const comingSoon = [
@@ -53,7 +55,7 @@ const comingSoon = [
 ];
 
 // HR pages that are already built (they are skipped in the "coming soon" list below)
-const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files', 'departments', 'unit-sections', 'positions', 'leave-management', 'my-leave'];
+const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files', 'departments', 'unit-sections', 'positions', 'leave-management', 'my-leave', 'overtime', 'my-overtime'];
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -124,6 +126,8 @@ export default function App() {
                 <Route path="positions" element={<HrPositions />} />
                 <Route path="leave-management" element={<HrLeaveRequests />} />
                 <Route path="my-leave" element={<HrMyLeave />} />
+                <Route path="overtime" element={<HrOvertimeRequests />} />
+                <Route path="my-overtime" element={<HrMyOvertime />} />
                 {hrPages
                   .filter((page) => !hrBuiltPages.includes(page.path))
                   .map((page) => (
