@@ -33,29 +33,9 @@ import Announcements from './pages/admin/Announcements';
 import OvertimeManagement from './pages/admin/OvertimeManagement';
 import AccountSettings from './pages/admin/AccountSettings';
 import MyOvertime from './pages/MyOvertime';
-import Accounts from './pages/hr/Accounts';
-import HrEmployeeProfiles from './pages/hr/EmployeeProfiles';
-import HrEmployeeProfile from './pages/hr/EmployeeProfile';
-import HrPersonnel201Files from './pages/hr/Personnel201Files';
-import HrEmployeeFiles from './pages/hr/EmployeeFiles';
-import HrMyPersonnelFile from './pages/hr/MyPersonnelFile';
-import HrDepartments from './pages/hr/Departments';
-import HrUnitSections from './pages/hr/UnitSections';
-import HrPositions from './pages/hr/Positions';
-import HrLeaveRequests from './pages/hr/LeaveRequests';
-import HrMyLeave from './pages/hr/MyLeave';
-import HrOvertimeRequests from './pages/hr/OvertimeRequests';
-import HrMyOvertime from './pages/hr/MyOvertime';
-
-// Modules that are in the menu but not built yet
-const comingSoon = [
-  { path: 'payroll', title: 'Payroll' },
-  { path: 'payslip', title: 'Payslip' },
-  // { path: 'announcements', title: 'Announcements' },
-];
-
-// HR pages that are already built (they are skipped in the "coming soon" list below)
-const hrBuiltPages = ['accounts', 'employees', 'biometric-verify', 'my-201-file', 'personnel-201-files', 'departments', 'unit-sections', 'positions', 'leave-management', 'my-leave', 'overtime', 'my-overtime'];
+import AuditLogs from './pages/admin/AuditLogs';
+import ScheduleApprovals from './pages/admin/ScheduleApprovals';
+import ArchivedAccounts from './pages/admin/ArchivedAccounts';
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -99,40 +79,24 @@ export default function App() {
                   <Route path="positions" element={<Positions />} />
                   <Route path="schedule-templates" element={<ScheduleTemplates />} />
                   <Route path="employee-schedules" element={<EmployeeSchedules />} />
+                  <Route path="schedule-approvals" element={<ScheduleApprovals />} />
+                  <Route path="audit-logs" element={<AuditLogs />} />
+                  <Route path="archived-accounts" element={<ArchivedAccounts />} />
                   <Route path="leave-management" element={<LeaveManagement />} />
                   <Route path="attendance" element={<Attendance />} />
                   <Route path="announcements" element={<Announcements />} />
                   <Route path="account-settings" element={<AccountSettings />} />
-                  {comingSoon.map((page) => (
-                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                  ))}
                 </Route>
               </Route>
             </Route>
 
-            {/* HR panel (built pages first, the rest are coming soon for now) */}
+            {/* HR panel (all pages are coming soon for now) */}
             <Route element={<RequireAuth roles={['hr']} />}>
               <Route path="/hr" element={<HrLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
-                <Route path="accounts" element={<Accounts />} />
-                <Route path="employees" element={<HrEmployeeProfiles />} />
-                <Route path="employees/:id" element={<HrEmployeeProfile />} />
-                <Route path="biometric-verify" element={<BiometricVerify />} />
-                <Route path="my-201-file" element={<HrMyPersonnelFile />} />
-                <Route path="personnel-201-files" element={<HrPersonnel201Files />} />
-                <Route path="personnel-201-files/:id" element={<HrEmployeeFiles />} />
-                <Route path="departments" element={<HrDepartments />} />
-                <Route path="unit-sections" element={<HrUnitSections />} />
-                <Route path="positions" element={<HrPositions />} />
-                <Route path="leave-management" element={<HrLeaveRequests />} />
-                <Route path="my-leave" element={<HrMyLeave />} />
-                <Route path="overtime" element={<HrOvertimeRequests />} />
-                <Route path="my-overtime" element={<HrMyOvertime />} />
-                {hrPages
-                  .filter((page) => !hrBuiltPages.includes(page.path))
-                  .map((page) => (
-                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                  ))}
+                {hrPages.map((page) => (
+                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                ))}
               </Route>
             </Route>
 

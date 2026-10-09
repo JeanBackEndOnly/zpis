@@ -2,23 +2,28 @@
 
 namespace App\Providers;
 
+use App\Models\Announcement;
+use App\Models\Department;
+use App\Models\Position;
+use App\Models\UnitSection;
+use App\Models\User;
+use App\Observers\AuditObserver;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        //
+        // Audit log: account, system management and announcement changes
+        User::observe(AuditObserver::class);
+        Department::observe(AuditObserver::class);
+        UnitSection::observe(AuditObserver::class);
+        Position::observe(AuditObserver::class);
+        Announcement::observe(AuditObserver::class);
     }
 }

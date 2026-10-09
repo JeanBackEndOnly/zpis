@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\EmployeeInformation;
 use App\Models\EmployeeSchedule;
+use App\Support\ScheduleScope;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -32,6 +35,14 @@ class EmployeeScheduleRequest extends FormRequest
                 $presence,
                 'integer',
                 Rule::exists('employee_information', 'id'),
+                // Admin: own department / unit only, as head assignment
+                function (string $attribute, mixed $value, Closure $fail) {
+                    if (! $this->outsideScope((int) $value)) {
+                        return;
+                    }
+
+                    $fail('You can only assign schedules to employees of a department or unit you head.');
+                },
             ],
             'schedule_id' => [
                 $presence,
@@ -47,6 +58,26 @@ class EmployeeScheduleRequest extends FormRequest
                     ->ignore($scheduleId),
             ],
         ];
+    }
+
+    /**
+     * True when the logged-in admin does not head the employee's department or unit section.
+     */
+    private function outsideScope(int $employeeInformationId): bool
+    {
+        $user = $this->user();
+
+        if (! $user?->isAdmin()) {
+            return false;
+        }
+
+        $employee = EmployeeInformation::query()->find($employeeInformationId);
+
+        if (! $employee) {
+            return false; // the "exists" rule reports this
+        }
+
+        return ! (new ScheduleScope($user))->covers($employee->department_id, $employee->unit_section_id);
     }
 
     public function messages(): array

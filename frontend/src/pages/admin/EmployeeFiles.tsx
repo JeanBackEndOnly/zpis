@@ -1,4 +1,16 @@
-import { ArrowLeft, Download, Eye, Paperclip, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Download,
+  Eye,
+  History,
+  Lock,
+  Paperclip,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Badge from '../../components/Badge/Badge';
@@ -9,7 +21,12 @@ import { formatDate } from '../../lib/dateRange';
 import { downloadBlob } from '../../lib/downloadFile';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
-import { canPreview, personnelFileTypeLabels, personnelFileTypes } from '../../lib/personnel';
+import {
+  canPreview,
+  isProtectedType,
+  personnelFileTypeLabels,
+  personnelFileTypes,
+} from '../../lib/personnel';
 import { personnelFileService } from '../../services/admin/personnelFileService';
 import type { PersonnelEmployee, PersonnelFile, PersonnelFileType } from '../../types/admin/personnel';
 import type { ValidationErrors } from '../../types/api';
@@ -33,8 +50,22 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function ProtectedBadge() {
+  return (
+    <span
+      title="Contracts, TOR, NBI and medical documents can only be removed by an admin"
+      className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20"
+    >
+      <Lock className="h-3 w-3" />
+      Protected
+    </span>
+  );
+}
+
+const iconButton = 'rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50';
+
 /* ------------------------------------------------------------------ */
-/* Add / edit form                                                     */
+/* Add / edit / replace form                                           */
 /* ------------------------------------------------------------------ */
 
 function FileForm({
@@ -128,6 +159,12 @@ function FileForm({
             <option key={type} value={type}>{personnelFileTypeLabels[type]}</option>
           ))}
         </select>
+        {isProtectedType(fileType) && (
+          <span className="mt-1 flex items-center gap-1 text-xs text-amber-700">
+            <Lock className="h-3 w-3" />
+            Protected document: only an admin can remove it.
+          </span>
+        )}
         <FieldError message={error('file_type')} />
       </label>
 
@@ -172,7 +209,7 @@ function FileForm({
         </div>
         <p className="mt-1 text-xs text-gray-400">
           {editing
-            ? `Leave empty to keep the current ${existing?.extension.toUpperCase()} file. `
+            ? `Leave empty to keep the current ${existing?.extension.toUpperCase()} file. A new file does not overwrite the old one: the old file is kept as version history. `
             : ''}
           PDF, JPG, PNG, DOC or DOCX, up to 5 MB.
         </p>
@@ -181,14 +218,79 @@ function FileForm({
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" loading={saving}>{editing ? 'Save changes' : 'Add file'}</Button>
+        <Button type="submit" loading={saving}>
+          {editing ? (file ? 'Replace file' : 'Save changes') : 'Add file'}
+        </Button>
       </div>
     </form>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* View details + preview                                              */
+/* Reason form (remove and purge both need a reason)                   */
+/* ------------------------------------------------------------------ */
+
+function ReasonForm({
+  children,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  children: ReactNode;
+  confirmLabel: string;
+  onConfirm: (reason: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const value = reason.trim();
+
+    if (value.length < 5) {
+      setError('Please enter the reason (at least 5 characters).');
+      return;
+    }
+
+    setError('');
+    setSaving(true);
+    try {
+      await onConfirm(value);
+    } catch (err) {
+      const validation = getValidationErrors(err);
+      setError(validation.reason?.[0] ?? getErrorMessage(err));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="text-sm text-gray-600">{children}</div>
+
+      <label className="mt-4 block">
+        <span className={labelClass}>Reason (required)</span>
+        <textarea
+          className="input min-h-24"
+          maxLength={255}
+          value={reason}
+          placeholder="Why is this document being removed?"
+          onChange={(e) => setReason(e.target.value)}
+        />
+        <FieldError message={error} />
+      </label>
+
+      <div className="mt-6 flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" loading={saving}>{confirmLabel}</Button>
+      </div>
+    </form>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* View details + preview + version history                            */
 /* ------------------------------------------------------------------ */
 
 function FileViewer({
@@ -202,9 +304,11 @@ function FileViewer({
   onEdit: () => void;
   onClose: () => void;
 }) {
+  const toast = useToast();
   const [url, setUrl] = useState('');
   const [loading, setLoading] = useState(canPreview(file.extension));
   const [error, setError] = useState('');
+  const [busyVersion, setBusyVersion] = useState<number | null>(null);
 
   // Load the file for the inline preview (PDF and images only)
   useEffect(() => {
@@ -233,6 +337,19 @@ function FileViewer({
     };
   }, [file.id, file.extension]);
 
+  async function downloadVersion(id: number, name: string, extension: string) {
+    setBusyVersion(id);
+    try {
+      downloadBlob(await personnelFileService.download(id), `${name}.${extension}`);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setBusyVersion(null);
+    }
+  }
+
+  const versions = file.versions ?? [];
+
   return (
     <div>
       <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -240,11 +357,16 @@ function FileViewer({
           <Item label="File name">{file.file_name}</Item>
         </div>
         <Item label="Document type">
-          <Badge>{personnelFileTypeLabels[file.file_type]}</Badge>
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge>{personnelFileTypeLabels[file.file_type]}</Badge>
+            {file.is_protected && <ProtectedBadge />}
+          </span>
         </Item>
         <Item label="Format">{file.extension.toUpperCase()}</Item>
         <Item label="Added">{formatDate(file.created_at)}</Item>
+        <Item label="Uploaded by">{file.uploader?.full_name ?? '—'}</Item>
         <Item label="Last updated">{formatDate(file.updated_at)}</Item>
+        <Item label="Version">{file.version_number ?? 1}</Item>
       </dl>
 
       <div className="mt-5 overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
@@ -263,6 +385,40 @@ function FileViewer({
         )}
       </div>
 
+      {versions.length > 0 && (
+        <div className="mt-5">
+          <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <History className="h-4 w-4 text-gray-400" />
+            Version history
+          </h4>
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+            {[...versions].reverse().map((version, index) => (
+              <li key={version.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-gray-900">
+                    Version {versions.length - index} · {version.file_name}.{version.extension}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {formatDate(version.created_at)}
+                    {version.uploader ? ` · ${version.uploader.full_name}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  title="Download this version"
+                  aria-label="Download this version"
+                  disabled={busyVersion === version.id}
+                  onClick={() => downloadVersion(version.id, version.file_name, version.extension)}
+                  className={iconButton}
+                >
+                  <Download className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="mt-6 flex flex-wrap justify-end gap-2">
         <Button variant="secondary" onClick={onClose}>Close</Button>
         <Button variant="secondary" onClick={onDownload}>
@@ -271,7 +427,7 @@ function FileViewer({
         </Button>
         <Button onClick={onEdit}>
           <Pencil className="h-4 w-4" />
-          Edit
+          Edit / replace
         </Button>
       </div>
     </div>
@@ -289,15 +445,17 @@ export default function EmployeeFiles() {
 
   const [employee, setEmployee] = useState<PersonnelEmployee | null>(null);
   const [files, setFiles] = useState<PersonnelFile[]>([]);
+  const [removed, setRemoved] = useState<PersonnelFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<'' | PersonnelFileType>('');
+  const [showRemoved, setShowRemoved] = useState(false);
 
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<PersonnelFile | null>(null);
   const [editing, setEditing] = useState<PersonnelFile | null>(null);
-  const [deleting, setDeleting] = useState<PersonnelFile | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [removing, setRemoving] = useState<PersonnelFile | null>(null);
+  const [purging, setPurging] = useState<PersonnelFile | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -305,6 +463,7 @@ export default function EmployeeFiles() {
       const res = await personnelFileService.get(employeeId);
       setEmployee(res.data.employee);
       setFiles(res.data.files);
+      setRemoved(res.data.removed ?? []);
     } catch (err) {
       setNotFound(true);
       toast.error(getErrorMessage(err));
@@ -329,19 +488,20 @@ export default function EmployeeFiles() {
     }
   }
 
-  async function confirmDelete() {
-    if (!deleting) return;
-    setDeleteLoading(true);
-    try {
-      const res = await personnelFileService.remove(deleting.id);
-      toast.success(res.message);
-      setDeleting(null);
-      load();
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setDeleteLoading(false);
-    }
+  async function confirmRemove(reason: string) {
+    if (!removing) return;
+    const res = await personnelFileService.remove(removing.id, reason);
+    toast.success(res.message);
+    setRemoving(null);
+    load();
+  }
+
+  async function confirmPurge(reason: string) {
+    if (!purging) return;
+    const res = await personnelFileService.purge(purging.id, reason);
+    toast.success(res.message);
+    setPurging(null);
+    load();
   }
 
   const shown = tab ? files.filter((f) => f.file_type === tab) : files;
@@ -433,28 +593,28 @@ export default function EmployeeFiles() {
               {shown.length ? (
                 shown.map((file) => (
                   <tr key={file.id} className="border-t border-gray-100 transition hover:bg-gray-50">
-                    <td className="max-w-xs px-4 py-3 font-medium [overflow-wrap:anywhere]">{file.file_name}</td>
-                    <td className="px-4 py-3"><Badge>{personnelFileTypeLabels[file.file_type]}</Badge></td>
+                    <td className="max-w-xs px-4 py-3 font-medium [overflow-wrap:anywhere]">
+                      {file.file_name}
+                      {(file.version_number ?? 1) > 1 && (
+                        <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                          v{file.version_number}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge>{personnelFileTypeLabels[file.file_type]}</Badge>
+                        {file.is_protected && <ProtectedBadge />}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 uppercase text-gray-600">{file.extension}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-600">{formatDate(file.created_at)}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          title="View"
-                          aria-label="View"
-                          onClick={() => setViewing(file)}
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                        >
+                        <button type="button" title="View" aria-label="View" onClick={() => setViewing(file)} className={iconButton}>
                           <Eye className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          title="Edit"
-                          aria-label="Edit"
-                          onClick={() => setEditing(file)}
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                        >
+                        <button type="button" title="Edit / replace" aria-label="Edit or replace" onClick={() => setEditing(file)} className={iconButton}>
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button
@@ -463,15 +623,15 @@ export default function EmployeeFiles() {
                           aria-label="Download"
                           disabled={busyId === file.id}
                           onClick={() => download(file)}
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
+                          className={iconButton}
                         >
                           <Download className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
-                          title="Delete"
-                          aria-label="Delete"
-                          onClick={() => setDeleting(file)}
+                          title="Remove"
+                          aria-label="Remove"
+                          onClick={() => setRemoving(file)}
                           className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -490,6 +650,81 @@ export default function EmployeeFiles() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Removed documents (kept in the archive until an admin purges them) */}
+      <div className="mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <button
+          type="button"
+          aria-expanded={showRemoved}
+          onClick={() => setShowRemoved((open) => !open)}
+          className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+        >
+          <span>
+            Removed documents
+            <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{removed.length}</span>
+          </span>
+          <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${showRemoved ? 'rotate-180' : ''}`} />
+        </button>
+
+        {showRemoved && (
+          <div className="overflow-x-auto border-t border-gray-100">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50 text-xs font-medium text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">File name</th>
+                  <th className="px-4 py-3">Removed</th>
+                  <th className="px-4 py-3">Reason</th>
+                  <th className="w-28 px-4 py-3" />
+                </tr>
+              </thead>
+              <tbody>
+                {removed.length ? (
+                  removed.map((file) => (
+                    <tr key={file.id} className="border-t border-gray-100">
+                      <td className="max-w-xs px-4 py-3 [overflow-wrap:anywhere]">
+                        <p className="font-medium text-gray-900">{file.file_name}</p>
+                        <p className="text-xs text-gray-500">{personnelFileTypeLabels[file.file_type]}</p>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        <p className="whitespace-nowrap">{file.deleted_at ? formatDate(file.deleted_at) : '—'}</p>
+                        <p className="text-xs text-gray-400">{file.remover?.full_name ?? ''}</p>
+                      </td>
+                      <td className="max-w-xs px-4 py-3 text-gray-600 [overflow-wrap:anywhere]">{file.delete_reason ?? '—'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            title="Download"
+                            aria-label="Download"
+                            disabled={busyId === file.id}
+                            onClick={() => download(file)}
+                            className={iconButton}
+                          >
+                            <Download className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete permanently"
+                            aria-label="Delete permanently"
+                            onClick={() => setPurging(file)}
+                            className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-gray-400">No removed documents.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Add */}
@@ -519,8 +754,8 @@ export default function EmployeeFiles() {
         )}
       </Modal>
 
-      {/* Edit */}
-      <Modal open={editing !== null} title="Edit file" onClose={() => setEditing(null)}>
+      {/* Edit / replace */}
+      <Modal open={editing !== null} title="Edit or replace file" onClose={() => setEditing(null)}>
         {editing && (
           <FileForm
             key={editing.id}
@@ -535,16 +770,35 @@ export default function EmployeeFiles() {
         )}
       </Modal>
 
-      {/* Delete */}
-      <Modal open={deleting !== null} title="Delete file" onClose={() => setDeleting(null)}>
-        <p className="text-sm text-gray-600">
-          Delete <span className="font-semibold text-gray-900">{deleting?.file_name}</span> from {fullName(employee.user)}'s
-          201 file? This action cannot be undone.
-        </p>
-        <div className="mt-6 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
-          <Button onClick={confirmDelete} loading={deleteLoading}>Delete</Button>
-        </div>
+      {/* Remove (archive) with a reason */}
+      <Modal open={removing !== null} title="Remove file" onClose={() => setRemoving(null)}>
+        {removing && (
+          <ReasonForm key={removing.id} confirmLabel="Remove" onConfirm={confirmRemove} onCancel={() => setRemoving(null)}>
+            <p>
+              Remove <span className="font-semibold text-gray-900">{removing.file_name}</span> from{' '}
+              {fullName(employee.user)}&apos;s 201 file? It moves to <em>Removed documents</em> and its version history
+              is kept. Only an admin can delete it permanently.
+            </p>
+            {removing.is_protected && (
+              <p className="mt-2 flex items-center gap-1 text-xs text-amber-700">
+                <Lock className="h-3 w-3" />
+                This is a protected document. Removing it is recorded in the audit log.
+              </p>
+            )}
+          </ReasonForm>
+        )}
+      </Modal>
+
+      {/* Permanent purge with a logged reason */}
+      <Modal open={purging !== null} title="Delete permanently" onClose={() => setPurging(null)}>
+        {purging && (
+          <ReasonForm key={purging.id} confirmLabel="Delete permanently" onConfirm={confirmPurge} onCancel={() => setPurging(null)}>
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700">
+              This permanently deletes <span className="font-semibold">{purging.file_name}</span>, its older versions and
+              the stored files. This cannot be undone. The reason is kept in the audit log.
+            </p>
+          </ReasonForm>
+        )}
       </Modal>
     </div>
   );

@@ -53,6 +53,7 @@ interface Props<T, P> {
   service: CrudService<T, P>;
   columns: Column<T>[];
   fields: Field[];
+  readOnly?: boolean; // view only: no add, edit or remove buttons
   rowLabel?: (row: T) => string; // name shown in the delete confirmation
   filters?: Filter[]; // dropdown filters next to the search box
   twoColumn?: boolean; // wide, two-column form (for long forms)
@@ -74,6 +75,7 @@ export default function CrudPage<T extends { id: number }, P extends object>({
   removeLabel = 'Delete',
   removeNote = 'This action cannot be undone.',
   canRemove,
+  readOnly = false,
 }: Props<T, P>) {
   const isArchive = removeLabel !== 'Delete';
   const RemoveIcon = isArchive ? Archive : Trash2;
@@ -297,10 +299,12 @@ export default function CrudPage<T extends { id: number }, P extends object>({
           <h2 className="text-2xl font-semibold tracking-tight">{title}s</h2>
           <p className="text-sm text-gray-500">{data ? `${data.total} total` : 'Loading...'}</p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          Add {title.toLowerCase()}
-        </Button>
+        {!readOnly && (
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            Add {title.toLowerCase()}
+          </Button>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -358,14 +362,16 @@ export default function CrudPage<T extends { id: number }, P extends object>({
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
                         {rowActions?.(row)}
-                        <button
-                          onClick={() => openEdit(row)}
-                          aria-label="Edit"
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        {(canRemove?.(row) ?? true) && (
+                        {!readOnly && (
+                          <button
+                            onClick={() => openEdit(row)}
+                            aria-label="Edit"
+                            className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                        {!readOnly && (canRemove?.(row) ?? true) && (
                           <button
                             onClick={() => openDelete(row)}
                             aria-label={removeLabel}

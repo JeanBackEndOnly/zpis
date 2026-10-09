@@ -2,7 +2,6 @@
 
 namespace App\Policies;
 
-use App\Models\EmployeeInformation;
 use App\Models\Personnel201File;
 use App\Models\User;
 
@@ -19,30 +18,9 @@ class Personnel201FilePolicy
         return $this->manage($user);
     }
 
-    /**
-     * Whose 201 file can this user open?
-     * Admin: everyone. HR: Employee, Head and Payroll accounts, plus their own 201 file.
-     * Used as: $this->authorize('manageEmployee', [Personnel201File::class, $employee])
-     */
-    public function manageEmployee(User $user, EmployeeInformation $employee): bool
-    {
-        if (! $this->manage($user)) {
-            return false;
-        }
-
-        if ($user->isAdmin()) {
-            return true;
-        }
-
-        $owner = $employee->user;
-
-        return $owner !== null
-            && ($owner->is($user) || in_array($owner->user_role, User::HR_MANAGEABLE_ROLES, true));
-    }
-
     public function view(User $user, Personnel201File $file): bool
     {
-        return $this->reaches($user, $file);
+        return $this->manage($user);
     }
 
     public function create(User $user): bool
@@ -50,30 +28,25 @@ class Personnel201FilePolicy
         return $this->manage($user);
     }
 
+    // Edit details or replace the file (the old file is kept as version history)
     public function update(User $user, Personnel201File $file): bool
     {
-        return $this->reaches($user, $file);
+        return $this->manage($user);
     }
 
-    // Protected documents (contracts, TOR, NBI, medical) can only be removed by an admin
+    // Remove with reason (archive). Protected documents need an admin.
     public function delete(User $user, Personnel201File $file): bool
-    {
-        return $this->reaches($user, $file) && ($user->isAdmin() || ! $file->is_protected);
-    }
-
-    private function reaches(User $user, Personnel201File $file): bool
     {
         if (! $this->manage($user)) {
             return false;
         }
 
-        if ($user->isAdmin()) {
-            return true;
-        }
+        return $file->is_protected ? $user->isAdmin() : true;
+    }
 
-        // withTrashed: the file of an archived employee record stays reachable for its history
-        $employee = $file->employee_information()->withTrashed()->first();
-
-        return $employee !== null && $this->manageEmployee($user, $employee);
+    // Permanent purge (with a logged reason): admin only
+    public function purge(User $user, Personnel201File $file): bool
+    {
+        return $user->isAdmin();
     }
 }

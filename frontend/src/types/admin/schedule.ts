@@ -41,13 +41,24 @@ export interface EmployeeSchedulePayload {
   effective_date: string;
 }
 
-// One assignable employee (id = employee_information id)
 export interface EmployeeOption {
   id: number;
   employment_id: string;
   name: string;
   department_id: number;
   unit_section_id: number | null;
+  assignable: boolean; // true when the admin heads this employee's department / unit
+}
+
+// Departments / unit sections the admin heads (schedules can only be assigned inside these)
+export interface ScheduleScopeSummary {
+  departments: { id: number; department_name: string }[];
+  units: { id: number; department_id: number; unit_section_name: string }[];
+}
+
+export interface EmployeeOptionsResponse extends ApiResponse<EmployeeOption[]> {
+  incomplete: IncompleteEmployee[];
+  scope: ScheduleScopeSummary;
 }
 
 // Active user who has not had Employment Details saved yet

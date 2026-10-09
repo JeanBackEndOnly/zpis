@@ -8,10 +8,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Personnel201File extends Model
 {
-    // Removed documents are archived (soft delete), never erased
+    // Removing a document archives it (soft delete). The file stays on disk until an admin purges it.
     use SoftDeletes;
 
-    // These values match the file_type enum in the personnel_201_files migration
+    // These values match the file_type enum in the personnel_201_files migrations
     public const TYPES = [
         'communication',
         'certification',
@@ -20,10 +20,13 @@ class Personnel201File extends Model
         'academic_credentials',
         'prescreening_requirements',
         'medical_certificate',
+        'employment_contract',
     ];
 
-    // Protected documents (TOR, NBI / pre-screening, medical): only an admin can remove them
+    // Protected documents: contracts, TOR (academic credentials), NBI (pre-screening), medical.
+    // Only an admin may remove them.
     public const PROTECTED_TYPES = [
+        'employment_contract',
         'academic_credentials',
         'prescreening_requirements',
         'medical_certificate',
@@ -43,14 +46,17 @@ class Personnel201File extends Model
         'delete_reason',
     ];
 
-    protected $casts = [
-        'is_protected' => 'boolean',
-    ];
-
     // The storage path stays on the server; clients download through the API
     protected $hidden = ['file'];
 
     protected $appends = ['extension'];
+
+    protected function casts(): array
+    {
+        return [
+            'is_protected' => 'boolean',
+        ];
+    }
 
     public static function isProtectedType(?string $type): bool
     {
@@ -69,6 +75,11 @@ class Personnel201File extends Model
 
     public function uploader(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'uploaded_by');
+        return $this->belongsTo(User::class, 'uploaded_by')->withTrashed();
+    }
+
+    public function remover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by')->withTrashed();
     }
 }

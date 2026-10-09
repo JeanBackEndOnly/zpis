@@ -13,12 +13,16 @@ class EmployeeSchedule extends Model
         'employee_id',
         'schedule_id',
         'effective_date',
+        'schedule_batch_id',
+        'schedule_date',
+        'unit_section_id',
     ];
 
     protected function casts(): array
     {
         return [
             'effective_date' => 'date:Y-m-d',
+            'schedule_date'  => 'date:Y-m-d',
         ];
     }
 
@@ -30,5 +34,11 @@ class EmployeeSchedule extends Model
     public function employee_information(): BelongsTo
     {
         return $this->belongsTo(EmployeeInformation::class, 'employee_id');
+    }
+
+    // The head's schedule request this row belongs to (null = assigned directly)
+    public function schedule_batch(): BelongsTo
+    {
+        return $this->belongsTo(ScheduleBatch::class, 'schedule_batch_id');
     }
 }

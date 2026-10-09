@@ -248,6 +248,17 @@ export default function EmployeeSchedules() {
     return map;
   }, [units]);
 
+  // Admin may only assign / change schedules inside a department or unit they head
+  const assignableIds = useMemo(
+    () => new Set(employees.filter((e) => e.assignable).map((e) => e.id)),
+    [employees],
+  );
+  const assignableDepartmentIds = useMemo(
+    () => new Set(employees.filter((e) => e.assignable).map((e) => String(e.department_id))),
+    [employees],
+  );
+  const canAssign = assignableIds.size > 0;
+
   const range = useMemo(
     () => rangeFor(rangeKey, month, customFrom, customTo),
     [rangeKey, month, customFrom, customTo],
@@ -377,6 +388,7 @@ export default function EmployeeSchedules() {
   const employeeReady = form.department_id !== '' && (!needsUnit || form.unit_section_id !== '');
   const employeeChoices = employees.filter(
     (e) =>
+      e.assignable &&
       String(e.department_id) === form.department_id &&
       (!needsUnit || String(e.unit_section_id ?? '') === form.unit_section_id),
   );
@@ -491,16 +503,19 @@ export default function EmployeeSchedules() {
             <Download className="h-4 w-4" />
             Export CSV
           </Button>
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            Assign schedule
-          </Button>
+          <Button onClick={openCreate} disabled={refLoaded && !canAssign}></Button>
         </div>
       </div>
 
       {refLoaded && refError && (
         <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
           Could not load the page options: {refError}
+        </div>
+      )}
+      {refLoaded && !canAssign && (
+        <div className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          You can view every schedule, but you can only assign schedules inside a department or unit you are assigned
+          to head. You are not assigned as head of any department or unit yet.
         </div>
       )}
 
@@ -796,6 +811,8 @@ export default function EmployeeSchedules() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
+                        {assignableIds.has(row.employee_id) && (
+                          <>
                         <button
                           onClick={() => openEdit(row)}
                           aria-label="Edit"
@@ -813,6 +830,8 @@ export default function EmployeeSchedules() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
+                       </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -863,6 +882,11 @@ export default function EmployeeSchedules() {
               ))}
             </select>
           </FormField>
+                        {departments
+                .filter((d) => assignableDepartmentIds.has(String(d.id)))
+                .map((d) => (
+                  <option key={d.id} value={d.id}>{d.department_name}</option>
+                ))}
 
           {needsUnit && (
             <FormField label="Unit section">

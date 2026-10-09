@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Models\ScheduleBatch;
+use App\Support\ScheduleScope;
 
 class EmployeeScheduleController extends Controller
 {
@@ -202,10 +204,13 @@ class EmployeeScheduleController extends Controller
      * incomplete = active users with no Employment Details saved yet,
      *              so the UI can tell the admin why they are missing
      */
-    public function employees(): JsonResponse
+    public function employees(Request $request): JsonResponse
     {
         try {
             $this->authorize('viewAny', EmployeeSchedule::class);
+
+            // Admin may only ASSIGN schedules inside a department / unit they head
+            $scope = new ScheduleScope($request->user());
 
             $employees = EmployeeInformation::query()
                 ->with(['user:id,first_name,middle_name,last_name,suffix'])
@@ -221,6 +226,7 @@ class EmployeeScheduleController extends Controller
                     'name'            => $this->userName($e->user),
                     'department_id'   => $e->department_id,
                     'unit_section_id' => $e->unit_section_id,
+                    'assignable'      => $scope->covers($e->department_id, $e->unit_section_id),
                 ]);
 
             // The admin account itself is skipped to keep this list useful
@@ -242,6 +248,7 @@ class EmployeeScheduleController extends Controller
                 'message'    => 'Employees retrieved successfully.',
                 'data'       => $employees,
                 'incomplete' => $incomplete,
+                'scope'      => $scope->summary(),
             ]);
         } catch (AuthorizationException $e) {
             return $this->forbidden();
@@ -307,6 +314,9 @@ class EmployeeScheduleController extends Controller
             }
 
             $this->authorize('update', $employee_schedule);
+            if ($blocked = $this->outOfScope($request, $employee_schedule)) {
+                return $blocked;
+            }
 
             $employee_schedule->update($request->validated());
             $employee_schedule->load(self::RELATIONS);
@@ -334,6 +344,9 @@ class EmployeeScheduleController extends Controller
             }
 
             $this->authorize('delete', $employee_schedule);
+            if ($blocked = $this->outOfScope($request, $employee_schedule)) {
+                return $blocked;
+            }
 
             $employee_schedule->load(self::RELATIONS);
             $owner = $this->scheduleOwner($employee_schedule);
@@ -362,6 +375,7 @@ class EmployeeScheduleController extends Controller
             ->when($request->filled('schedule_id'), function ($query) use ($request) {
                 $query->where('employee_schedule.schedule_id', $request->schedule_id);
             })
+            ->tap(fn ($query) => $this->officialOnly($query))
             ->when($request->filled('department_id'), function ($query) use ($request) {
                 $query->whereHas('employee_information', function ($e) use ($request) {
                     $e->where('department_id', $request->department_id);
@@ -686,6 +700,34 @@ class EmployeeScheduleController extends Controller
     private function scheduleOwner(EmployeeSchedule $schedule): string
     {
         return $this->userName($schedule->employee_information?->user);
+    }
+        /**
+     * Admin may only change schedules of employees in a department / unit they head.
+     */
+    private function outOfScope(Request $request, EmployeeSchedule $schedule): ?JsonResponse
+    {
+        $employee = $schedule->employee_information()->first(['id', 'department_id', 'unit_section_id']);
+
+        if ($employee && ! (new ScheduleScope($request->user()))->covers($employee->department_id, $employee->unit_section_id)) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'You can only change schedules of employees in a department or unit you head.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    /**
+     * Only Approved schedules are official: rows that belong to a schedule request
+     * count only once that request is approved. Rows assigned directly always count.
+     */
+    private function officialOnly(Builder $query): void
+    {
+        $query->where(function ($q) {
+            $q->whereNull('employee_schedule.schedule_batch_id')
+                ->orWhereHas('schedule_batch', fn ($b) => $b->where('status', ScheduleBatch::STATUS_APPROVED));
+        });
     }
 
     private function notFound(): JsonResponse

@@ -17,6 +17,9 @@ use App\Http\Controllers\Admin\ScheduleBatchController as ScheduleBatchControlle
 use App\Http\Controllers\Admin\ScheduleTemplateController as ScheduleTemplateControllerAdmin;
 use App\Http\Controllers\Admin\UnitSectionController as UnitSectionControllerAdmin;
 use App\Http\Controllers\Admin\UsersController as UsersControllerAdmin;
+use App\Http\Controllers\Admin\ArchivedAccountsController as ArchivedAccountsControllerAdmin;
+use App\Http\Controllers\Admin\AuditLogController as AuditLogControllerAdmin;
+use App\Http\Controllers\Admin\DashboardController as DashboardControllerAdmin;
 
 // ---------------------------------------------------------------------------
 // HR controllers (suffix "Hr")
@@ -169,9 +172,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::post('biometrics/identify/fingerprint', [BiometricControllerAdmin::class, 'identifyFingerprint'])
                 ->name('biometrics.identify.fingerprint');
 
+            // Schedule templates: admin can only view. HR creates, edits and deletes them.
             Route::apiResource('schedules', ScheduleTemplateControllerAdmin::class)
                 ->parameters(['schedules' => 'schedule_template'])
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
+                ->only(['index', 'show']);
 
             // Schedule batches: view all. Approve / reject is the admin override
             // for HR's own schedule (a different user must review it).
@@ -183,7 +187,19 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::put('schedule-batches/{schedule_batch}/reject', [ScheduleBatchControllerAdmin::class, 'reject'])
                 ->whereNumber('schedule_batch')->name('schedule-batches.reject');
 
+            // Dashboard: Systems Summary
+            Route::get('dashboard', [DashboardControllerAdmin::class, 'summary'])->name('dashboard');
+
+            // User Logs / Audit Log: every user's activity
+            Route::get('audit-logs', [AuditLogControllerAdmin::class, 'index'])->name('audit-logs.index');
+
+            // Archived accounts: list and restore
+            Route::get('archived-users', [ArchivedAccountsControllerAdmin::class, 'index'])->name('archived-users.index');
+            Route::put('archived-users/{user}/restore', [ArchivedAccountsControllerAdmin::class, 'restore'])
+                ->whereNumber('user')->withTrashed()->name('archived-users.restore');
+
             // Personnel 201 files: every employee's documents
+                        // Personnel 201 files: every employee's documents
             Route::prefix('personnel-201-files')
                 ->name('personnel-201-files.')
                 ->group(function () {
@@ -193,18 +209,20 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                         ->whereNumber('employee_information')->name('show');
                     Route::post('employee/{employee_information}', [Personnel201FilesControllerAdmin::class, 'store'])
                         ->whereNumber('employee_information')->name('store');
+                    // Replace keeps the old file as version history
                     Route::post('{personnel_file}', [Personnel201FilesControllerAdmin::class, 'update'])
                         ->whereNumber('personnel_file')->name('update');
+                    // withTrashed: removed documents and old versions can still be downloaded
                     Route::get('{personnel_file}/download', [Personnel201FilesControllerAdmin::class, 'download'])
-                        ->whereNumber('personnel_file')->name('download');
+                        ->whereNumber('personnel_file')->withTrashed()->name('download');
                     // Remove with reason (archive). Admin can also remove protected documents.
                     Route::delete('{personnel_file}', [Personnel201FilesControllerAdmin::class, 'destroy'])
                         ->whereNumber('personnel_file')->name('destroy');
-                    // Permanent purge with a logged reason (admin only)
+                    // Permanent purge with a logged reason (admin only, works on removed documents)
                     Route::delete('{personnel_file}/purge', [Personnel201FilesControllerAdmin::class, 'purge'])
-                        ->whereNumber('personnel_file')->name('purge');
+                        ->whereNumber('personnel_file')->withTrashed()->name('purge');
                 });
-
+            
             // Fixed paths must be registered BEFORE the resource, otherwise
             // "roster" / "employees" / "export" are treated as {employee_schedule} ids
             Route::get('employee-schedules/employees', [EmployeeScheduleControllerAdmin::class, 'employees']);

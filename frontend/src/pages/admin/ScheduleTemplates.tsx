@@ -17,11 +17,13 @@ function formatTime(value: string) {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
+// Admin can only VIEW schedule templates. HR creates, edits and deletes them.
 export default function ScheduleTemplates() {
   return (
     <CrudPage<ScheduleTemplate, ScheduleTemplatePayload>
       title="Schedule template"
       service={scheduleTemplateService}
+      readOnly
       rowLabel={(r) => r.schedule_name}
       filters={[{ name: 'shift', label: 'Shifts', options: shiftOptions }]}
       columns={[
@@ -30,12 +32,7 @@ export default function ScheduleTemplates() {
         { label: 'From', render: (r) => <span className="text-gray-600">{formatTime(r.schedule_from)}</span> },
         { label: 'To', render: (r) => <span className="text-gray-600">{formatTime(r.schedule_to)}</span> },
       ]}
-      fields={[
-        { name: 'schedule_name', label: 'Schedule name', type: 'text', placeholder: 'e.g. SHIFT-A (max 10 characters)' },
-        { name: 'shift', label: 'Shift', type: 'select', options: shiftOptions },
-        { name: 'schedule_from', label: 'Time in', type: 'time' },
-        { name: 'schedule_to', label: 'Time out', type: 'time' },
-      ]}
+      fields={[]}
     />
   );
 }
