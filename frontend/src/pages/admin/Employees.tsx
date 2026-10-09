@@ -36,16 +36,25 @@ export default function Employees() {
   const { user } = useAuth();
   const isAdmin = user?.user_role === 'admin';
 
+  // True when the row being edited is the signed-in account
+  const isOwnRow = (row: Record<string, unknown> | null) => !!row && Number(row.id) === Number(user?.id);
+
   // Role choices inside the Add/Edit form
   const formRoleOptions = (row: Record<string, unknown> | null): Option[] => {
     if (!isAdmin) return hrRoleOptions;
-    // An existing admin account keeps the Admin role when edited
+    // Admin cannot demote their own account: only the current role is offered
+    if (isOwnRow(row)) return roleOptions.filter((o) => o.value === row?.user_role);
+    // Another existing admin account keeps the Admin role when edited
     return row?.user_role === 'admin' ? roleOptions : newAccountRoleOptions;
   };
 
+  // Status choices inside the Add/Edit form (admin cannot deactivate their own account)
+  const formStatusOptions = (row: Record<string, unknown> | null): Option[] =>
+    isOwnRow(row) ? statusOptions.filter((o) => o.value === 'Active') : statusOptions;
+
   return (
     <CrudPage<Employee, EmployeePayload>
-      title="Employee"
+      title="Account"
       service={employeeService}
       rowLabel={(r) => r.full_name}
       twoColumn
@@ -71,7 +80,7 @@ export default function Employees() {
       ]}
       columns={[
         {
-          label: 'Employee',
+          label: 'Account',
           render: (r) => (
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-xs font-semibold text-red-700">
@@ -110,7 +119,7 @@ export default function Employees() {
           editHint: 'Leave blank to keep the current password.',
         },
         { name: 'user_role', label: 'Role', type: 'select', getOptions: formRoleOptions },
-        { name: 'status', label: 'Status', type: 'select', options: statusOptions },
+        { name: 'status', label: 'Status', type: 'select', getOptions: formStatusOptions },
       ]}
     />
   );

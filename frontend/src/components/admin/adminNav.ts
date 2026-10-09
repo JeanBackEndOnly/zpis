@@ -1,5 +1,4 @@
 import {
-  Archive,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -33,25 +32,27 @@ export interface NavGroupItem {
 
 export type NavItem = NavLinkItem | NavGroupItem;
 
-// Payroll and Payslip are not in the admin part of the Role-Permission Matrix, so they are not listed here.
+/**
+ * Admin sidebar, in the order of "Navigation Requirements by Role" (section 3).
+ * - Payroll and Payslip are not in the admin part of the Role-Permission Matrix, so they are not listed.
+ * - Admin has no "My 201 File" item: admin uses Employee 201 Documents (it opens any employee, including themselves).
+ * - Biometric Verify is not in the matrix (open question in section 8), so it is kept as it was.
+ */
 export const adminNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/admin', end: true },
-  { label: 'Employees', icon: Users, to: '/admin/employees', roles: ['admin', 'hr'] },
-  { label: 'Archived Accounts', icon: Archive, to: '/admin/archived-accounts' },
-  { label: 'Biometric Verify', icon: Fingerprint, to: '/admin/biometric-verify', roles: ['admin', 'hr'] },
-  { label: 'My 201 File', icon: FolderOpen, to: '/admin/my-201-file' },
-  { label: 'Personnel 201 Files', icon: FolderOpen, to: '/admin/personnel-201-files' },
   {
-    label: 'System Management',
-    icon: Settings2,
+    label: 'Manage Accounts',
+    icon: Users,
+    roles: ['admin', 'hr'],
     children: [
-      { label: 'Department', to: '/admin/departments' },
-      { label: 'Unit Section', to: '/admin/unit-sections' },
-      { label: 'Position', to: '/admin/positions' },
+      { label: 'Accounts', to: '/admin/employees' },
+      { label: 'Archived Accounts', to: '/admin/archived-accounts' },
     ],
   },
+  { label: 'Employee 201 Documents', icon: FolderOpen, to: '/admin/personnel-201-files' },
   { label: 'Leave Management', icon: CalendarDays, to: '/admin/leave-management' },
-  { label: 'Overtime', icon: Clock, to: '/admin/overtime', roles: ['admin', 'hr'] },
+  { label: 'Manage Overtime', icon: Clock, to: '/admin/overtime', roles: ['admin', 'hr'] },
+  { label: 'Attendance', icon: CalendarCheck, to: '/admin/attendance' },
   {
     label: 'Scheduling',
     icon: CalendarClock,
@@ -61,9 +62,18 @@ export const adminNav: NavItem[] = [
       { label: 'Schedule Approvals', to: '/admin/schedule-approvals' },
     ],
   },
-  { label: 'Attendance', icon: CalendarCheck, to: '/admin/attendance' },
-  { label: 'Announcements', icon: Megaphone, to: '/admin/announcements' },
-  { label: 'User Logs', icon: ClipboardList, to: '/admin/audit-logs' },
+  {
+    label: 'System Management',
+    icon: Settings2,
+    children: [
+      { label: 'Department', to: '/admin/departments' },
+      { label: 'Unit Section', to: '/admin/unit-sections' },
+      { label: 'Position', to: '/admin/positions' },
+    ],
+  },
+  { label: 'Manage Announcement', icon: Megaphone, to: '/admin/announcements' },
+  { label: 'User Logs / Audit Log', icon: ClipboardList, to: '/admin/audit-logs' },
+  { label: 'Biometric Verify', icon: Fingerprint, to: '/admin/biometric-verify', roles: ['admin', 'hr'] },
   { label: 'Account Settings', icon: UserCog, to: '/admin/account-settings' },
 ];
 
