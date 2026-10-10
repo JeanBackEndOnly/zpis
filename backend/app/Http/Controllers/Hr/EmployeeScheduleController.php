@@ -74,9 +74,8 @@ class EmployeeScheduleController extends AdminEmployeeScheduleController
      * month, at most 62 days). Only official schedules count: rows assigned directly, or rows
      * that belong to an Approved schedule request.
      *
-     *  - A schedule without schedule_date carries forward from its effective date until the
-     *    employee's next schedule starts.
-     *  - A schedule with schedule_date (per-day shift) applies to that one day only.
+     *  - A schedule applies to ONE day only: its schedule_date (per-day shift), or its
+     *    effective_date when no schedule_date is set. It never carries forward to later days.
      *  - A day without a schedule is OFF (shift = null).
      */
     public function mine(Request $request): JsonResponse
@@ -136,37 +135,29 @@ class EmployeeScheduleController extends AdminEmployeeScheduleController
                         $q->whereNull('schedule_batch_id')
                             ->orWhereHas('schedule_batch', fn ($b) => $b->where('status', ScheduleBatch::STATUS_APPROVED));
                     })
+                    // The one day a schedule applies to: schedule_date, else effective_date
                     ->where(function ($q) use ($from, $to) {
-                        $q->where(function ($w) use ($to) {
-                            $w->whereNull('schedule_date')->whereDate('effective_date', '<=', $to->toDateString());
-                        })->orWhere(function ($w) use ($from, $to) {
+                        $q->where(function ($w) use ($from, $to) {
                             $w->whereNotNull('schedule_date')
                                 ->whereBetween('schedule_date', [$from->toDateString(), $to->toDateString()]);
+                        })->orWhere(function ($w) use ($from, $to) {
+                            $w->whereNull('schedule_date')
+                                ->whereBetween('effective_date', [$from->toDateString(), $to->toDateString()]);
                         });
                     })
                     ->orderBy('effective_date')
                     ->orderBy('id')
                     ->get();
 
-                $carried = $assignments->filter(fn (EmployeeSchedule $a) => $a->schedule_date === null)->values()->all();
-
                 // A later row for the same day replaces the earlier one
                 $perDay = [];
                 foreach ($assignments as $assignment) {
-                    if ($assignment->schedule_date !== null) {
-                        $perDay[$assignment->schedule_date->format('Y-m-d')] = $assignment;
-                    }
+                    $day = ($assignment->schedule_date ?? $assignment->effective_date)->format('Y-m-d');
+                    $perDay[$day] = $assignment;
                 }
 
-                $pointer = -1; // index of the newest carried schedule that is already in effect
-
                 foreach ($dates as $date) {
-                    while (isset($carried[$pointer + 1]) && $carried[$pointer + 1]->effective_date->format('Y-m-d') <= $date) {
-                        $pointer++;
-                    }
-
-                    $assignment = $perDay[$date] ?? ($pointer >= 0 ? $carried[$pointer] : null);
-                    $template = $assignment?->schedule_template;
+                    $template = isset($perDay[$date]) ? $perDay[$date]->schedule_template : null;
 
                     if ($template) {
                         $time = $this->clock($template->schedule_from) . ' - ' . $this->clock($template->schedule_to);

@@ -222,7 +222,11 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                     Route::delete('{personnel_file}/purge', [Personnel201FilesControllerAdmin::class, 'purge'])
                         ->whereNumber('personnel_file')->withTrashed()->name('purge');
                 });
-            
+
+            // My Schedule: the admin's own official schedule (Approved schedules only).
+            // Same logic as HR's, the controller only reads the logged-in user.
+            Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])->name('admin.my-schedule');
+
             // Fixed paths must be registered BEFORE the resource, otherwise
             // "roster" / "employees" / "export" are treated as {employee_schedule} ids
             Route::get('employee-schedules/employees', [EmployeeScheduleControllerAdmin::class, 'employees']);

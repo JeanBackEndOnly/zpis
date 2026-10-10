@@ -1,20 +1,10 @@
-import { Building2, LogOut, Menu, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
 import Button from '../Button/Button';
+import Brand from '../layout/Brand';
 import SidebarNav from './SidebarNav';
-
-function Brand() {
-  return (
-    <div className="flex items-center gap-2 px-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white">
-        <Building2 className="h-5 w-5" />
-      </span>
-      <span className="text-base font-semibold">HR Admin</span>
-    </div>
-  );
-}
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();

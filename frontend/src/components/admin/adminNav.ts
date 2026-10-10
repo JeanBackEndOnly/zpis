@@ -35,7 +35,7 @@ export type NavItem = NavLinkItem | NavGroupItem;
 /**
  * Admin sidebar, in the order of "Navigation Requirements by Role" (section 3).
  * - Payroll and Payslip are not in the admin part of the Role-Permission Matrix, so they are not listed.
- * - Admin has no "My 201 File" item: admin uses Employee 201 Documents (it opens any employee, including themselves).
+ * - "201 Files" holds My 201 File (the admin's own file) and Employee 201 Documents (any employee).
  * - Biometric Verify is not in the matrix (open question in section 8), so it is kept as it was.
  */
 export const adminNav: NavItem[] = [
@@ -49,7 +49,14 @@ export const adminNav: NavItem[] = [
       { label: 'Archived Accounts', to: '/admin/archived-accounts' },
     ],
   },
-  { label: 'Employee 201 Documents', icon: FolderOpen, to: '/admin/personnel-201-files' },
+  {
+    label: '201 Files',
+    icon: FolderOpen,
+    children: [
+      { label: 'My 201 File', to: '/admin/my-201-file' },
+      { label: 'Employee 201 Documents', to: '/admin/personnel-201-files' },
+    ],
+  },
   { label: 'Leave Management', icon: CalendarDays, to: '/admin/leave-management' },
   { label: 'Manage Overtime', icon: Clock, to: '/admin/overtime', roles: ['admin', 'hr'] },
   { label: 'Attendance', icon: CalendarCheck, to: '/admin/attendance' },
@@ -60,6 +67,7 @@ export const adminNav: NavItem[] = [
       { label: 'Schedule Template', to: '/admin/schedule-templates' },
       { label: 'Employee Schedule', to: '/admin/employee-schedules' },
       { label: 'Schedule Approvals', to: '/admin/schedule-approvals' },
+      { label: 'My Schedule', to: '/admin/my-schedule' },
     ],
   },
   {

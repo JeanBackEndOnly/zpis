@@ -19,6 +19,7 @@ import Departments from './pages/admin/Departments';
 import EmployeeProfile from './pages/admin/EmployeeProfile';
 import EmployeeSchedules from './pages/admin/EmployeeSchedules';
 import Employees from './pages/admin/Employees';
+import MySchedule from './pages/admin/MySchedule';
 import LeaveManagement from './pages/admin/LeaveManagement';
 import Positions from './pages/admin/Positions';
 import ScheduleTemplates from './pages/admin/ScheduleTemplates';
@@ -37,6 +38,7 @@ import AuditLogs from './pages/admin/AuditLogs';
 import ScheduleApprovals from './pages/admin/ScheduleApprovals';
 import ArchivedAccounts from './pages/admin/ArchivedAccounts';
 import HrAccounts from './pages/hr/Accounts';
+import HrAttendance from './pages/hr/Attendance';
 import HrDepartments from './pages/hr/Departments';
 import HrEmployeeFiles from './pages/hr/EmployeeFiles';
 import HrEmployeeProfile from './pages/hr/EmployeeProfile';
@@ -71,6 +73,7 @@ const hrBuiltPaths = new Set([
   'schedule-requests',
   'employee-schedules',
   'my-schedule',
+  'attendance',
 ]);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
@@ -116,6 +119,7 @@ export default function App() {
                   <Route path="schedule-templates" element={<ScheduleTemplates />} />
                   <Route path="employee-schedules" element={<EmployeeSchedules />} />
                   <Route path="schedule-approvals" element={<ScheduleApprovals />} />
+                  <Route path="my-schedule" element={<MySchedule />} />
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="archived-accounts" element={<ArchivedAccounts />} />
                   <Route path="leave-management" element={<LeaveManagement />} />
@@ -144,6 +148,7 @@ export default function App() {
                 <Route path="my-leave" element={<HrMyLeave />} />
                 <Route path="overtime" element={<HrOvertimeRequests />} />
                 <Route path="my-overtime" element={<HrMyOvertime />} />
+                <Route path="attendance" element={<HrAttendance />} />
 
                 {/* Scheduling */}
                 <Route path="schedule-templates" element={<HrScheduleTemplates />} />
