@@ -1,4 +1,4 @@
-import { Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { Briefcase, Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import Badge from '../../components/Badge/Badge';
 import Button from '../../components/Button/Button';
@@ -9,12 +9,17 @@ import { useSectionForm } from '../../hooks/useSectionForm';
 import { useToast } from '../../hooks/useToast';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { accountService } from '../../services/accountService';
+import {
+  adminAccountEmploymentService,
+  type AdminOwnEmployment,
+} from '../../services/admin/accountEmploymentService';
 import type { AccountProfile } from '../../types/account';
 
-type TabId = 'profile' | 'password';
+type TabId = 'profile' | 'employment' | 'password';
 
 const tabs: TabItem<TabId>[] = [
   { id: 'profile', label: 'Profile', icon: UserRound },
+  { id: 'employment', label: 'Employment Details', shortLabel: 'Employment', icon: Briefcase },
   { id: 'password', label: 'Change Password', shortLabel: 'Password', icon: KeyRound },
 ];
 
@@ -35,7 +40,7 @@ export default function AccountSettings() {
   return (
     <div>
       <h2 className="text-2xl font-semibold tracking-tight">Account Settings</h2>
-      <p className="mt-1 text-sm text-gray-500">Manage your profile and keep your account secure.</p>
+      <p className="mt-1 text-sm text-gray-500">Manage your profile, employment details and keep your account secure.</p>
 
       <div className="mt-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
         <Tabs tabs={tabs} active={tab} onChange={setTab} />
@@ -45,6 +50,7 @@ export default function AccountSettings() {
           {!error && !profile && <p className="text-sm text-gray-500">Loading...</p>}
 
           {profile && tab === 'profile' && <ProfileSection profile={profile} onSaved={setProfile} />}
+          {profile && tab === 'employment' && <EmploymentSection />}
           {profile && tab === 'password' && <PasswordSection />}
         </div>
       </div>
@@ -166,6 +172,107 @@ function Field({ form, name, label, type = 'text', disabled, required = true, pl
         onChange={(e) => form.set(name, e.target.value)}
       />
     </FormField>
+  );
+}
+
+/* -------------------------------------------------------------- Employment */
+
+const dateLabel = (value: string | null) =>
+  value ? new Date(value).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' }) : null;
+
+function EmploymentSection() {
+  const [employment, setEmployment] = useState<AdminOwnEmployment | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    adminAccountEmploymentService
+      .get()
+      .then((res) => setEmployment(res.data))
+      .catch((err) => setError(getErrorMessage(err)));
+  }, []);
+
+  if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
+  if (!employment) return <p className="text-sm text-gray-500">Loading...</p>;
+
+  return <EmploymentForm employment={employment} onSaved={setEmployment} />;
+}
+
+function EmploymentForm({
+  employment,
+  onSaved,
+}: {
+  employment: AdminOwnEmployment;
+  onSaved: (e: AdminOwnEmployment) => void;
+}) {
+  const toast = useToast();
+
+  const form = useSectionForm(
+    {
+      sss_no: employment.sss_no ?? '',
+      philhealth_no: employment.philhealth_no ?? '',
+      pagibig_no: employment.pagibig_no ?? '',
+      tin_no: employment.tin_no ?? '',
+      houseBlock: employment.houseBlock ?? '',
+      street: employment.street ?? '',
+      subdivision: employment.subdivision ?? '',
+      barangay: employment.barangay ?? '',
+      city_muntinlupa: employment.city_muntinlupa ?? '',
+      province: employment.province ?? '',
+      zip_code: employment.zip_code ?? '',
+    },
+    async (values) => {
+      const res = await adminAccountEmploymentService.update(values);
+      onSaved(res.data);
+      toast.success(res.message);
+    },
+  );
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-[18rem_1fr]">
+      {/* Read-only employment info */}
+      <div className="self-start rounded-2xl bg-gray-50 p-6">
+        <h3 className="mb-1 font-semibold">Employment</h3>
+        <p className="mb-4 text-xs text-gray-500">Change these in Manage Employee Profile.</p>
+        <dl className="space-y-2 text-sm">
+          <Info label="Employee ID" value={employment.employment_id} />
+          <Info label="Status" value={employment.employment_status} />
+          <Info label="Department" value={employment.department} />
+          <Info label="Unit" value={employment.unit_section} />
+          <Info label="Position" value={employment.position} />
+          <Info label="Date hired" value={dateLabel(employment.date_hired)} />
+        </dl>
+      </div>
+
+      {/* Editable: government IDs and address */}
+      <form onSubmit={form.submit}>
+        {form.formError && (
+          <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{form.formError}</p>
+        )}
+
+        <h4 className="mb-4 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-900">Government IDs</h4>
+        <div className="mb-6 grid gap-x-4 sm:grid-cols-2">
+          <Field form={form} name="sss_no" label="SSS no. (optional)" required={false} />
+          <Field form={form} name="philhealth_no" label="PhilHealth no. (optional)" required={false} />
+          <Field form={form} name="pagibig_no" label="Pag-IBIG no. (optional)" required={false} />
+          <Field form={form} name="tin_no" label="TIN no. (optional)" required={false} />
+        </div>
+
+        <h4 className="mb-4 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-900">Address</h4>
+        <div className="grid gap-x-4 sm:grid-cols-2">
+          <Field form={form} name="houseBlock" label="House / Block / Lot (optional)" required={false} />
+          <Field form={form} name="street" label="Street (optional)" required={false} />
+          <Field form={form} name="subdivision" label="Subdivision (optional)" required={false} />
+          <Field form={form} name="barangay" label="Barangay (optional)" required={false} />
+          <Field form={form} name="city_muntinlupa" label="City / Municipality (optional)" required={false} />
+          <Field form={form} name="province" label="Province (optional)" required={false} />
+          <Field form={form} name="zip_code" label="Zip code (optional)" required={false} />
+        </div>
+
+        <div className="mt-2 flex justify-end">
+          <Button type="submit" loading={form.saving}>Save changes</Button>
+        </div>
+      </form>
+    </div>
   );
 }
 

@@ -12,12 +12,10 @@ use App\Models\UnitSection;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -43,9 +41,10 @@ class EmployeeScheduleController extends Controller
      *     ?department_id=&unit_section_id=&schedule_id=&search=&page=
      *     &date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&date_mode=active|starts
      *
-     * date_mode "active" (default): schedules that are in effect at some point
-     *                               between date_from and date_to
-     * date_mode "starts":           schedules whose effective date is inside the range
+     * A schedule applies to ONE day only: its schedule_date (per-day shift), or its
+     * effective_date when no schedule_date is set. It never carries forward.
+     * With a date range, only schedules whose day is inside the range are listed
+     * (date_mode is still accepted but no longer changes anything).
      */
     public function index(Request $request): JsonResponse
     {
@@ -57,7 +56,7 @@ class EmployeeScheduleController extends Controller
             }
 
             $schedules = $this->filteredQuery($request)
-                ->orderByDesc('employee_schedule.effective_date')
+                ->orderByRaw($this->dayExpression() . ' desc')
                 ->orderByDesc('employee_schedule.id')
                 ->paginate($request->integer('per_page', 10));
 
@@ -81,9 +80,8 @@ class EmployeeScheduleController extends Controller
      * The schedule board: one row per employee, one column per day.
      * Without a date range the current month is used (at most 62 days).
      *
-     * date_mode "active" (default): a day shows the schedule in effect that day (it carries
-     *                               forward until the employee's next schedule starts)
-     * date_mode "starts":           a day shows a shift only when a schedule starts on that day
+     * A schedule applies to ONE day only: its schedule_date (per-day shift), or its
+     * effective_date when no schedule_date is set. It never carries forward to later days.
      * A day without a schedule is "OFF" (null in "cells").
      */
     public function roster(Request $request): JsonResponse
@@ -344,7 +342,7 @@ class EmployeeScheduleController extends Controller
             }
 
             $this->authorize('delete', $employee_schedule);
-            if ($blocked = $this->outOfScope($request, $employee_schedule)) {
+            if ($blocked = $this->outOfScope(request(), $employee_schedule)) {
                 return $blocked;
             }
 
@@ -370,8 +368,6 @@ class EmployeeScheduleController extends Controller
     {
         return EmployeeSchedule::query()
             ->with(self::RELATIONS)
-            // The date the employee's next schedule starts (null = this one has no end date)
-            ->addSelect(['next_effective_date' => $this->nextEffectiveDate()])
             ->when($request->filled('schedule_id'), function ($query) use ($request) {
                 $query->where('employee_schedule.schedule_id', $request->schedule_id);
             })
@@ -398,44 +394,24 @@ class EmployeeScheduleController extends Controller
                 });
             })
             ->when($request->filled('date_from') && $request->filled('date_to'), function ($query) use ($request) {
-                $this->applyDateRange(
-                    $query,
-                    $request->date_from,
-                    $request->date_to,
-                    $request->input('date_mode', 'active')
-                );
+                $this->applyDateRange($query, $request->date_from, $request->date_to);
             });
     }
 
-    private function nextEffectiveDate(): QueryBuilder
+    /**
+     * The one day a schedule applies to: schedule_date (per-day shift), else effective_date.
+     */
+    private function dayExpression(): string
     {
-        return DB::table('employee_schedule as next_schedule')
-            ->select('next_schedule.effective_date')
-            ->whereColumn('next_schedule.employee_id', 'employee_schedule.employee_id')
-            ->whereColumn('next_schedule.effective_date', '>', 'employee_schedule.effective_date')
-            ->orderBy('next_schedule.effective_date')
-            ->limit(1);
+        return 'COALESCE(employee_schedule.schedule_date, employee_schedule.effective_date)';
     }
 
-    private function applyDateRange(Builder $query, string $from, string $to, string $mode): void
+    /**
+     * Only schedules whose day is inside the range (no carry-forward).
+     */
+    private function applyDateRange(Builder $query, string $from, string $to): void
     {
-        if ($mode === 'starts') {
-            // The schedule's effective date is inside the range
-            $query->whereBetween('employee_schedule.effective_date', [$from, $to]);
-
-            return;
-        }
-
-        // In effect during the range: it started on or before the range ends,
-        // and the employee's next schedule did not already replace it before the range begins
-        $query->where('employee_schedule.effective_date', '<=', $to)
-            ->whereNotExists(function ($sub) use ($from) {
-                $sub->select(DB::raw(1))
-                    ->from('employee_schedule as newer')
-                    ->whereColumn('newer.employee_id', 'employee_schedule.employee_id')
-                    ->whereColumn('newer.effective_date', '>', 'employee_schedule.effective_date')
-                    ->where('newer.effective_date', '<=', $from);
-            });
+        $query->whereRaw($this->dayExpression() . ' between ? and ?', [$from, $to]);
     }
 
     /**
@@ -501,8 +477,6 @@ class EmployeeScheduleController extends Controller
      */
     private function buildRoster(Request $request, Carbon $from, Carbon $to): array
     {
-        $mode = $request->input('date_mode', 'active');
-
         $dates = [];
         for ($day = $from->copy(); $day->lessThanOrEqualTo($to); $day->addDay()) {
             $dates[] = $day->toDateString();
@@ -541,7 +515,10 @@ class EmployeeScheduleController extends Controller
         $assignments = EmployeeSchedule::query()
             ->with('schedule_template')
             ->whereIn('employee_id', $employees->pluck('id'))
-            ->whereDate('effective_date', '<=', $to->toDateString())
+            // Only official schedules (assigned directly, or from an Approved schedule request)
+            ->tap(fn ($query) => $this->officialOnly($query))
+            // The one day a schedule applies to: schedule_date, else effective_date
+            ->whereRaw($this->dayExpression() . ' between ? and ?', [$from->toDateString(), $to->toDateString()])
             ->orderBy('effective_date')
             ->orderBy('id')
             ->get()
@@ -553,30 +530,18 @@ class EmployeeScheduleController extends Controller
         $rows = [];
 
         foreach ($employees as $employee) {
-            $list = $assignments->get($employee->id, collect())->values()->all();
-
+            // One entry per day. A later row for the same day replaces the earlier one.
             $byDate = [];
-            if ($mode === 'starts') {
-                foreach ($list as $assignment) {
-                    // a later assignment on the same date replaces the earlier one
-                    $byDate[$assignment->effective_date->format('Y-m-d')] = $assignment;
-                }
+            foreach ($assignments->get($employee->id, collect()) as $assignment) {
+                $day = ($assignment->schedule_date ?? $assignment->effective_date)->format('Y-m-d');
+                $byDate[$day] = $assignment;
             }
 
             $cells = [];
-            $pointer = -1; // index of the newest assignment that is already in effect
 
             foreach ($dates as $date) {
-                if ($mode === 'starts') {
-                    $assignment = $byDate[$date] ?? null;
-                } else {
-                    while (isset($list[$pointer + 1]) && $list[$pointer + 1]->effective_date->format('Y-m-d') <= $date) {
-                        $pointer++;
-                    }
-                    $assignment = $pointer >= 0 ? $list[$pointer] : null;
-                }
-
-                $template = $assignment?->schedule_template;
+                // No row for this day = OFF (nothing carries forward from earlier days)
+                $template = ($byDate[$date] ?? null)?->schedule_template;
 
                 if ($template) {
                     $templates[$template->id] = $template;
@@ -701,7 +666,8 @@ class EmployeeScheduleController extends Controller
     {
         return $this->userName($schedule->employee_information?->user);
     }
-        /**
+
+    /**
      * Admin may only change schedules of employees in a department / unit they head.
      */
     private function outOfScope(Request $request, EmployeeSchedule $schedule): ?JsonResponse

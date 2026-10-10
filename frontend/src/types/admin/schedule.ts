@@ -16,7 +16,7 @@ export interface EmployeeSchedule {
   employee_id: number;
   schedule_id: number;
   effective_date: string; // "YYYY-MM-DD"
-  next_effective_date?: string | null; // when the employee's next schedule starts (null = no end date)
+  schedule_date?: string | null; // per-day shift date; when set it is the one day the schedule applies to
   employee_information?: {
     id: number;
     employment_id: string;

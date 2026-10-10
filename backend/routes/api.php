@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 // Admin controllers (suffix "Admin")
 // ---------------------------------------------------------------------------
+use App\Http\Controllers\Admin\AccountEmploymentController as AccountEmploymentControllerAdmin;
 use App\Http\Controllers\Admin\AnnouncementController as AnnouncementControllerAdmin;
 use App\Http\Controllers\Admin\AttendanceController as AttendanceControllerAdmin;
 use App\Http\Controllers\Admin\BiometricController as BiometricControllerAdmin;
@@ -263,6 +264,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // Announcements: admin manages all
             Route::apiResource('announcements', AnnouncementControllerAdmin::class)
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
+
+            // Account Settings > Employment Details: admin edits their OWN government IDs and address
+            Route::get('account/employment', [AccountEmploymentControllerAdmin::class, 'show'])->name('admin.account.employment.show');
+            Route::put('account/employment', [AccountEmploymentControllerAdmin::class, 'update'])->name('admin.account.employment.update');
         });
 
     /*

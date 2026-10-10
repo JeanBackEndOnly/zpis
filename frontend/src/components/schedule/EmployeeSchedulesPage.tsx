@@ -8,7 +8,6 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
 import {
   currentMonth,
-  dayBefore,
   formatDate,
   formatShortDate,
   lastDayOfMonth,
@@ -203,7 +202,6 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
   const [rangeKey, setRangeKey] = useState<RangeKey>('month');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [dateMode, setDateMode] = useState<'active' | 'starts'>('active');
   const [exporting, setExporting] = useState(false);
 
   // Two views of the same schedules: the roster board, and the assignment list (edit / remove)
@@ -283,9 +281,8 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
       schedule_id: scheduleFilter || undefined,
       date_from: range?.from,
       date_to: range?.to,
-      date_mode: range ? dateMode : undefined,
     }),
-    [debouncedSearch, departmentId, unitId, scheduleFilter, range, dateMode],
+    [debouncedSearch, departmentId, unitId, scheduleFilter, range],
   );
 
   const load = useCallback(async () => {
@@ -321,7 +318,6 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
         ...filters,
         date_from: rosterRange.from,
         date_to: rosterRange.to,
-        date_mode: dateMode,
       });
       setRoster(res.data);
     } catch (err) {
@@ -329,7 +325,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
     } finally {
       setRosterLoading(false);
     }
-  }, [service, page, filters, rosterRange, rosterTooLong, dateMode, toast]);
+  }, [service, page, filters, rosterRange, rosterTooLong, toast]);
 
   // Only the visible view is loaded
   useEffect(() => {
@@ -381,7 +377,6 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
         ...filters,
         date_from: rosterRange.from,
         date_to: rosterRange.to,
-        date_mode: dateMode,
       });
       downloadBlob(blob, `schedule_${rosterRange.from}_to_${rosterRange.to}.csv`);
       toast.success('CSV file downloaded.');
@@ -431,7 +426,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
       unit_section_id: info?.unit_section_id ? String(info.unit_section_id) : '',
       employee_id: String(row.employee_id),
       schedule_id: String(row.schedule_id),
-      effective_date: row.effective_date.slice(0, 10),
+      effective_date: (row.schedule_date ?? row.effective_date).slice(0, 10),
     });
     setFormErrors({});
     setFormError('');
@@ -666,41 +661,17 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
           )}
 
           {(view === 'roster' ? rosterRange : range) && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
               {view === 'roster' ? (
-                <span>
-                  {dateMode === 'active'
-                    ? 'Each day shows the schedule in effect, until the next one starts.'
-                    : 'A shift shows only on the day its schedule starts; other days show OFF.'}
-                </span>
+                <span>Each schedule shows only on the day it is assigned. Days without a schedule show OFF.</span>
               ) : (
                 range && (
                   <span>
-                    Showing schedules <strong>{dateMode === 'active' ? 'in effect during' : 'starting within'}</strong>{' '}
-                    {formatShortDate(range.from)} – {formatShortDate(range.to)}
+                    Showing schedules assigned from <strong>{formatShortDate(range.from)}</strong> to{' '}
+                    <strong>{formatShortDate(range.to)}</strong>
                   </span>
                 )
               )}
-              <div className="ml-auto flex rounded-lg bg-white p-0.5 ring-1 ring-red-100">
-                <button
-                  type="button"
-                  onClick={() => setDateMode('active')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    dateMode === 'active' ? 'bg-red-600 text-white' : 'text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  In effect
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDateMode('starts')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    dateMode === 'starts' ? 'bg-red-600 text-white' : 'text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  Starts in range
-                </button>
-              </div>
             </div>
           )}
           {view === 'roster' && rosterTooLong && (
@@ -779,7 +750,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
                 <th className="px-4 py-3">Department / Unit</th>
                 <th className="px-4 py-3">Schedule</th>
                 <th className="px-4 py-3">Time</th>
-                <th className="px-4 py-3">Effective period</th>
+                <th className="px-4 py-3">Date</th>
                 <th className="w-24 px-4 py-3" />
               </tr>
             </thead>
@@ -815,12 +786,8 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
                         : '—'}
                     </td>
                     <td className="px-4 py-3 text-gray-600">
-                      <p>{formatDate(row.effective_date)}</p>
-                      <p className="text-xs text-gray-400">
-                        {row.next_effective_date
-                          ? `until ${formatDate(dayBefore(row.next_effective_date))}`
-                          : 'No end date'}
-                      </p>
+                      <p>{formatDate(row.schedule_date ?? row.effective_date)}</p>
+                      <p className="text-xs text-gray-400">This day only</p>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
@@ -957,7 +924,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
             </select>
           </FormField>
 
-          <FormField label="Effective date" error={formErrors.effective_date?.[0]}>
+          <FormField label="Date" error={formErrors.effective_date?.[0]} hint="The schedule applies to this day only.">
             <input
               className="input"
               type="date"

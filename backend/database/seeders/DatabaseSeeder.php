@@ -93,7 +93,10 @@ class DatabaseSeeder extends Seeder
             [
                 'code'      => 'HR',
                 'name'      => 'Human Resources',
-                'units'     => [['HR-REC', 'Recruitment and Records']],
+                // The HR department has no unit sections
+                'units'     => [],
+                // Units from earlier seeds that must not exist for this department
+                'remove_units' => ['HR-REC', 'HR-BEN', 'HR-MIS'],
                 'positions' => ['HR Officer', 'System Administrator'],
             ],
             [
@@ -117,10 +120,26 @@ class DatabaseSeeder extends Seeder
             );
 
             foreach ($item['units'] as [$code, $name]) {
-                UnitSection::firstOrCreate(
+                // withTrashed: if a unit was archived, bring it back instead of creating a duplicate
+                $unit = UnitSection::withTrashed()->firstOrCreate(
                     ['department_id' => $department->id, 'unit_section_code' => $code],
                     ['unit_section_name' => $name]
                 );
+
+                if ($unit->trashed()) {
+                    $unit->restore();
+                }
+            }
+
+            // Archive leftover units (employees are set to no unit in seedEmployees)
+            foreach ($item['remove_units'] ?? [] as $code) {
+                UnitSection::where('department_id', $department->id)
+                    ->where('unit_section_code', $code)
+                    ->get()
+                    ->each(function (UnitSection $unit) {
+                        EmployeeInformation::where('unit_section_id', $unit->id)->update(['unit_section_id' => null]);
+                        $unit->delete();
+                    });
             }
 
             foreach ($item['positions'] as $title) {
@@ -139,8 +158,8 @@ class DatabaseSeeder extends Seeder
     private function seedEmployees(): void
     {
         $staff = [
-            'admin@example.com'    => ['EMP-0001', 'HR',  'HR-REC',  'System Administrator', '2022-01-10', 45000],
-            'hr@example.com'       => ['EMP-0002', 'HR',  'HR-REC',  'HR Officer',           '2022-03-14', 38000],
+            'admin@example.com'    => ['EMP-0001', 'HR',  null,      'System Administrator', '2022-01-10', 45000],
+            'hr@example.com'       => ['EMP-0002', 'HR',  null,      'HR Officer',           '2022-03-14', 38000],
             'payroll@example.com'  => ['EMP-0003', 'FIN', 'FIN-PAY', 'Payroll Officer',      '2022-06-01', 36000],
             'head@example.com'     => ['EMP-0004', 'HOS', 'HOS-PED', 'Department Head',      '2021-08-23', 65000],
             'employee@example.com' => ['EMP-0005', 'HOS', 'HOS-PED', 'Staff Nurse',          '2023-02-06', 28000],
@@ -149,14 +168,17 @@ class DatabaseSeeder extends Seeder
         foreach ($staff as $email => [$employmentId, $deptCode, $unitCode, $positionTitle, $hired, $salary]) {
             $user = User::where('email', $email)->firstOrFail();
             $department = Department::where('department_code', $deptCode)->firstOrFail();
-            $unit = UnitSection::where('department_id', $department->id)->where('unit_section_code', $unitCode)->firstOrFail();
+            // A department without unit sections (like HR) leaves the unit empty
+            $unit = $unitCode
+                ? UnitSection::where('department_id', $department->id)->where('unit_section_code', $unitCode)->firstOrFail()
+                : null;
             $position = Position::where('department_id', $department->id)->where('position_title', $positionTitle)->firstOrFail();
 
             $employee = EmployeeInformation::updateOrCreate(
                 ['user_id' => $user->id],
                 [
                     'department_id'     => $department->id,
-                    'unit_section_id'   => $unit->id,
+                    'unit_section_id'   => $unit?->id,
                     'position_id'       => $position->id,
                     'employment_id'     => $employmentId,
                     'employment_status' => 'Regular',
