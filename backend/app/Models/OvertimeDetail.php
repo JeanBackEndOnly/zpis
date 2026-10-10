@@ -36,6 +36,9 @@ class OvertimeDetail extends Model
 
     protected $table = 'overtime_details';
 
+    // Always load who endorsed the request (the Head), so HR and the employee can see it
+    protected $with = ['endorser:id,first_name,last_name'];
+
     protected $fillable = [
         'employee_id',
         'overtime_date',
@@ -48,6 +51,9 @@ class OvertimeDetail extends Model
         'reviewed_by',
         'reviewed_at',
         'review_remark',
+        'endorsed_by',
+        'endorsed_at',
+        'endorse_remark',
         'cancelled_by',
         'cancelled_at',
         'cancel_reason',
@@ -60,6 +66,7 @@ class OvertimeDetail extends Model
             'request_date'  => 'date:Y-m-d',
             'total_hours'   => 'float',
             'reviewed_at'   => 'datetime',
+            'endorsed_at'   => 'datetime',
             'cancelled_at'  => 'datetime',
         ];
     }
@@ -72,6 +79,12 @@ class OvertimeDetail extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by')->withTrashed();
+    }
+
+    // The Head (of the department / unit) who endorsed this request, if any
+    public function endorser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'endorsed_by')->withTrashed();
     }
 
     public function canceller(): BelongsTo

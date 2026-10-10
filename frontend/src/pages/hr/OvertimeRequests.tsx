@@ -283,6 +283,12 @@ export default function OvertimeRequests() {
                       </td>
                       <td className="px-4 py-3">
                         <OvertimeStatusBadge status={row.overtime_status} />
+                        {row.endorsed_by && (
+                          <p className="mt-1 max-w-[12rem] text-xs text-blue-700">
+                            Endorsed by {row.endorser ? `${row.endorser.first_name} ${row.endorser.last_name}` : 'the Head'}
+                            {row.endorse_remark ? ` · ${row.endorse_remark}` : ''}
+                          </p>
+                        )}
                         {row.overtime_status === 'disapproved' && row.review_remark && (
                           <p className="mt-1 max-w-[12rem] text-xs text-gray-500">{row.review_remark}</p>
                         )}

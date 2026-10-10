@@ -92,6 +92,16 @@ export default function HrLeaveDetailModal({ leave, onClose, onAction }: Props) 
             </div>
           </div>
 
+          {leave.endorsed_by && (
+            <div className="mt-5 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
+              <p className="font-medium">
+                Endorsed by {leave.endorser ? `${leave.endorser.first_name} ${leave.endorser.last_name}` : 'the Head'}
+                {leave.endorsed_at ? ` · ${formatDate(leave.endorsed_at)}` : ''}
+              </p>
+              {leave.endorse_remark && <p className="mt-0.5 [overflow-wrap:anywhere]">{leave.endorse_remark}</p>}
+            </div>
+          )}
+
           {reviewed?.reviewer && (
             <div className="mt-5">
               <p className="text-xs text-gray-500">Reviewed by</p>

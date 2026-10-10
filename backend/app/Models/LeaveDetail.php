@@ -55,6 +55,9 @@ class LeaveDetail extends Model
 
     protected $table = 'leave_details';
 
+    // Always load who endorsed the request (the Head), so HR and the employee can see it
+    protected $with = ['endorser:id,first_name,last_name'];
+
     protected $fillable = [
         'employee_id',
         'leave_type',
@@ -70,6 +73,9 @@ class LeaveDetail extends Model
         'reviewed_by',
         'reviewed_at',
         'review_remark',
+        'endorsed_by',
+        'endorsed_at',
+        'endorse_remark',
         'cancelled_by',
         'cancelled_at',
         'cancel_reason',
@@ -81,6 +87,7 @@ class LeaveDetail extends Model
             'number_of_days' => 'integer',
             'request_date'   => 'date:Y-m-d',
             'reviewed_at'    => 'datetime',
+            'endorsed_at'    => 'datetime',
             'cancelled_at'   => 'datetime',
         ];
     }
@@ -93,6 +100,12 @@ class LeaveDetail extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by')->withTrashed();
+    }
+
+    // The Head (of the department / unit) who endorsed this request, if any
+    public function endorser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'endorsed_by')->withTrashed();
     }
 
     public function canceller(): BelongsTo

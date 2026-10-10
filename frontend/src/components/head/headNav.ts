@@ -26,7 +26,7 @@ export const headNav: NavItem[] = [
   { label: 'Account Settings', icon: UserCog, to: '/head/account-settings' },
 ];
 
-/** Every Head page (all "coming soon" for now). Replace an entry with a real page when it is built. */
+/** Every Head page. Pages listed in headBuiltPaths (App.tsx) are real; the rest are still "coming soon". */
 export const headPages: { path: string; title: string }[] = [
   { path: 'schedule-requests', title: 'Schedule Requests' },
   { path: 'my-leave', title: 'My Leave' },

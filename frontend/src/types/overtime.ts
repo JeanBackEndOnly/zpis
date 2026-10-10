@@ -15,6 +15,13 @@ export interface OvertimeRequest {
   overtime_status: OvertimeStatus;
   review_remark?: string | null;
   cancel_reason?: string | null;
+  // Optional Head endorsement (a recommendation to HR, it does not change overtime_status)
+  endorsed_by?: number | null;
+  endorsed_at?: string | null;
+  endorse_remark?: string | null;
+  endorser?: { id: number; first_name: string; last_name: string } | null;
+  // Only returned by the Head endorsement endpoints: true when this Head can endorse the request now
+  can_endorse?: boolean;
   // Only returned by the admin endpoints: true when the logged-in user filed this request
   is_own?: boolean;
   // Only returned by the admin endpoints
@@ -48,4 +55,13 @@ export type OvertimeCounts = Record<OvertimeStatus, number>;
 // GET /admin/overtime-details also returns the number of requests per status
 export interface OvertimeListResponse extends ApiResponse<PaginatedResponse<OvertimeRequest>> {
   counts: OvertimeCounts;
+}
+
+// GET /head/overtime-endorsements returns the number of requests per filter tab
+export type OvertimeEndorsementFilter = 'to_endorse' | 'endorsed' | 'all';
+
+export type OvertimeEndorsementCounts = Record<OvertimeEndorsementFilter, number>;
+
+export interface OvertimeEndorsementListResponse extends ApiResponse<PaginatedResponse<OvertimeRequest>> {
+  counts: OvertimeEndorsementCounts;
 }

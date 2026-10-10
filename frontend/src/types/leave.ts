@@ -31,6 +31,13 @@ export interface LeaveRequest {
   leave_dates: LeaveDate[];
   review_remark?: string | null;
   cancel_reason?: string | null;
+  // Optional Head endorsement (a recommendation to HR, it does not change leave_status)
+  endorsed_by?: number | null;
+  endorsed_at?: string | null;
+  endorse_remark?: string | null;
+  endorser?: { id: number; first_name: string; last_name: string } | null;
+  // Only returned by the Head endorsement endpoints: true when this Head can endorse the request now
+  can_endorse?: boolean;
   // Only returned by the admin endpoints: true when the logged-in user filed this request
   is_own?: boolean;
   // Only returned by the admin endpoints
@@ -67,6 +74,15 @@ export type LeaveCounts = Record<LeaveStatus, number>;
 // GET /admin/leave-details also returns the number of requests per status
 export interface LeaveListResponse extends ApiResponse<PaginatedResponse<LeaveRequest>> {
   counts: LeaveCounts;
+}
+
+// GET /head/leave-endorsements returns the number of requests per filter tab
+export type EndorsementFilter = 'to_endorse' | 'endorsed' | 'all';
+
+export type EndorsementCounts = Record<EndorsementFilter, number>;
+
+export interface LeaveEndorsementListResponse extends ApiResponse<PaginatedResponse<LeaveRequest>> {
+  counts: EndorsementCounts;
 }
 
 export interface LeaveRequestPayload {

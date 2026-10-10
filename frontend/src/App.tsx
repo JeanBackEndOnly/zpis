@@ -59,6 +59,10 @@ import HrScheduleRequests from './pages/hr/ScheduleRequests';
 import HrScheduleTemplates from './pages/hr/ScheduleTemplates';
 import HrUnitSections from './pages/hr/UnitSections';
 import HrUserLogs from './pages/hr/UserLogs';
+import HeadLeaveEndorsements from './pages/head/LeaveEndorsements';
+import HeadMyLeave from './pages/head/MyLeave';
+import HeadMyOvertime from './pages/head/MyOvertime';
+import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -82,6 +86,9 @@ const hrBuiltPaths = new Set([
   'account-settings',
   'attendance',
 ]);
+
+// Head pages that are built. Every other Head page in headPages is still "coming soon".
+const headBuiltPaths = new Set(['my-leave', 'leave-endorsements', 'my-overtime', 'overtime-endorsements']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -174,13 +181,24 @@ export default function App() {
               </Route>
             </Route>
 
-            {/* Head panel (all pages are coming soon for now) */}
+            {/* Head panel (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['head']} />}>
               <Route path="/head" element={<HeadLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
-                {headPages.map((page) => (
-                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                ))}
+
+                {/* Leave Management */}
+                <Route path="my-leave" element={<HeadMyLeave />} />
+                <Route path="leave-endorsements" element={<HeadLeaveEndorsements />} />
+
+                {/* Overtime */}
+                <Route path="my-overtime" element={<HeadMyOvertime />} />
+                <Route path="overtime-endorsements" element={<HeadOvertimeEndorsements />} />
+
+                {headPages
+                  .filter((page) => !headBuiltPaths.has(page.path))
+                  .map((page) => (
+                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                  ))}
               </Route>
             </Route>
 

@@ -41,6 +41,12 @@ use App\Http\Controllers\Hr\ScheduleTemplateController as ScheduleTemplateContro
 use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 
 // ---------------------------------------------------------------------------
+// Head controllers (suffix "Head")
+// ---------------------------------------------------------------------------
+use App\Http\Controllers\Head\LeaveEndorsementController as LeaveEndorsementControllerHead;
+use App\Http\Controllers\Head\OvertimeEndorsementController as OvertimeEndorsementControllerHead;
+
+// ---------------------------------------------------------------------------
 // Shared / public controllers
 // ---------------------------------------------------------------------------
 use App\Http\Controllers\AccountController;
@@ -406,5 +412,36 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // Account Settings > Employment Details: HR edits their OWN government IDs and address
             Route::get('account/employment', [AccountEmploymentControllerHr::class, 'show'])->name('account.employment.show');
             Route::put('account/employment', [AccountEmploymentControllerHr::class, 'update'])->name('account.employment.update');
+        });
+
+    /*
+    |----------------------------------------------------------------------
+    | HEAD only  ->  /head/...   (HeadMiddleware, alias "head")
+    | A Head files and cancels their OWN leave / overtime through /leave-requests and
+    | /overtime-requests (shared, above).
+    |----------------------------------------------------------------------
+    */
+    Route::middleware(['head', 'throttle:head'])
+        ->prefix('head')
+        ->name('head.')
+        ->group(function () {
+
+            // Leave > Endorse (optional): requests of the department / unit this Head heads.
+            // Endorsing is a recommendation only. HR still approves or disapproves.
+            Route::get('leave-endorsements', [LeaveEndorsementControllerHead::class, 'index'])
+                ->name('leave-endorsements.index');
+            Route::get('leave-endorsements/{leave_detail}', [LeaveEndorsementControllerHead::class, 'show'])
+                ->whereNumber('leave_detail')->name('leave-endorsements.show');
+            Route::put('leave-endorsements/{leave_detail}/endorse', [LeaveEndorsementControllerHead::class, 'endorse'])
+                ->whereNumber('leave_detail')->name('leave-endorsements.endorse');
+
+            // Overtime > Endorse (optional): requests of the department / unit this Head heads.
+            // Endorsing is a recommendation only. HR still approves or disapproves.
+            Route::get('overtime-endorsements', [OvertimeEndorsementControllerHead::class, 'index'])
+                ->name('overtime-endorsements.index');
+            Route::get('overtime-endorsements/{overtime_detail}', [OvertimeEndorsementControllerHead::class, 'show'])
+                ->whereNumber('overtime_detail')->name('overtime-endorsements.show');
+            Route::put('overtime-endorsements/{overtime_detail}/endorse', [OvertimeEndorsementControllerHead::class, 'endorse'])
+                ->whereNumber('overtime_detail')->name('overtime-endorsements.endorse');
         });
 });
