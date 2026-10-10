@@ -190,17 +190,8 @@ class AnnouncementController extends Controller
         try {
             $this->authorize('delete', $announcement);
 
-            DB::transaction(function () use ($announcement) {
-                $announcement->load('announcement_files');
-
-                foreach ($announcement->announcement_files as $file) {
-                    if ($file->announcement_file) {
-                        Storage::disk('public')->delete($file->announcement_file);
-                    }
-                }
-
-                $announcement->delete();
-            });
+            // Soft delete (archive): attachments are kept so the record stays complete
+            $announcement->delete();
 
             return response()->json([
                 'status'  => 1,

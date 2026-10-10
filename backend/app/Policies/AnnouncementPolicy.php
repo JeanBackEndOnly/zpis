@@ -4,63 +4,64 @@ namespace App\Policies;
 
 use App\Models\Announcement;
 use App\Models\User;
-use Illuminate\Auth\Access\Response;
 
+/**
+ * Role-Permission Matrix:
+ *  - Admin: create, view, update and delete ALL announcements.
+ *  - HR:    create, view; update and delete OWN only.
+ *  - Head:  "Own" (exact actions still to be confirmed) - treated like HR.
+ *  - Payroll / Employee: no management; they may only view.
+ */
 class AnnouncementPolicy
 {
-    /**
-     * Determine whether the user can view any models.
-     */
     public function viewAny(User $user): bool
     {
         return true;
     }
 
-    /**
-     * Determine whether the user can view the model.
-     */
     public function view(User $user, Announcement $announcement): bool
     {
         return true;
     }
 
-    /**
-     * Determine whether the user can create models.
-     */
     public function create(User $user): bool
     {
-        return $user->user_role === 'admin' || $user->user_role === 'head';
+        return in_array($user->user_role, ['admin', 'hr', 'head'], true);
     }
 
-    /**
-     * Determine whether the user can update the model.
-     */
     public function update(User $user, Announcement $announcement): bool
     {
-        return $user->user_role === 'admin' || $user->user_role === 'head';
+        return $this->manages($user, $announcement);
     }
 
-    /**
-     * Determine whether the user can delete the model.
-     */
     public function delete(User $user, Announcement $announcement): bool
     {
-        return $user->user_role === 'admin' || $user->user_role === 'head';
+        return $this->manages($user, $announcement);
     }
 
-    /**
-     * Determine whether the user can restore the model.
-     */
     public function restore(User $user, Announcement $announcement): bool
     {
-        return $user->user_role === 'admin' || $user->user_role === 'head';
+        return $user->user_role === 'admin';
     }
 
-    /**
-     * Determine whether the user can permanently delete the model.
-     */
     public function forceDelete(User $user, Announcement $announcement): bool
     {
-        return $user->user_role === 'admin' || $user->user_role === 'head';
+        return false; // archive only
+    }
+
+    /** Admin manages everything; HR / Head only the announcements they posted. */
+    private function manages(User $user, Announcement $announcement): bool
+    {
+        if ($user->user_role === 'admin') {
+            return true;
+        }
+
+        if (! in_array($user->user_role, ['hr', 'head'], true)) {
+            return false;
+        }
+
+        $employeeId = $user->employee_information?->id;
+
+        return $employeeId !== null && $employeeId === $announcement->employee_id;
     }
 }

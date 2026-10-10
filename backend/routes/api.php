@@ -24,9 +24,12 @@ use App\Http\Controllers\Admin\DashboardController as DashboardControllerAdmin;
 // ---------------------------------------------------------------------------
 // HR controllers (suffix "Hr")
 // ---------------------------------------------------------------------------
+use App\Http\Controllers\Hr\AccountEmploymentController as AccountEmploymentControllerHr;
 use App\Http\Controllers\Hr\AnnouncementController as AnnouncementControllerHr;
 use App\Http\Controllers\Hr\AttendanceController as AttendanceControllerHr;
+use App\Http\Controllers\Hr\AuditLogController as AuditLogControllerHr;
 use App\Http\Controllers\Hr\BiomentricController as BiometricControllerHr; // class name is spelled "Biomentric" in the project
+use App\Http\Controllers\Hr\DashboardController as DashboardControllerHr;
 use App\Http\Controllers\Hr\EmployeeProfileController as EmployeeProfileControllerHr;
 use App\Http\Controllers\Hr\EmployeeScheduleController as EmployeeScheduleControllerHr;
 use App\Http\Controllers\Hr\LeaveDetailsController as LeaveDetailsControllerHr;
@@ -272,6 +275,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->name('hr.')
         ->group(function () {
 
+            // Dashboard: Systems Summary for HR
+            Route::get('dashboard', [DashboardControllerHr::class, 'summary'])->name('dashboard');
+
             // Accounts: create, edit, view (Employee, Head, Payroll only; never Admin).
             // HR cannot archive accounts, so there is no destroy route.
             Route::apiResource('users', UsersControllerHr::class)
@@ -388,5 +394,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // Announcements: create, view, update own, delete own (AnnouncementPolicy checks ownership)
             Route::apiResource('announcements', AnnouncementControllerHr::class)
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
+
+            // User Logs: every user's activity except admin activity
+            Route::get('audit-logs', [AuditLogControllerHr::class, 'index'])->name('audit-logs.index');
+
+            // Account Settings > Employment Details: HR edits their OWN government IDs and address
+            Route::get('account/employment', [AccountEmploymentControllerHr::class, 'show'])->name('account.employment.show');
+            Route::put('account/employment', [AccountEmploymentControllerHr::class, 'update'])->name('account.employment.update');
         });
 });

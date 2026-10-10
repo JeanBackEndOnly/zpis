@@ -37,8 +37,11 @@ import MyOvertime from './pages/MyOvertime';
 import AuditLogs from './pages/admin/AuditLogs';
 import ScheduleApprovals from './pages/admin/ScheduleApprovals';
 import ArchivedAccounts from './pages/admin/ArchivedAccounts';
+import HrAccountSettings from './pages/hr/AccountSettings';
 import HrAccounts from './pages/hr/Accounts';
+import HrAnnouncements from './pages/hr/Announcements';
 import HrAttendance from './pages/hr/Attendance';
+import HrDashboard from './pages/hr/Dashboard';
 import HrDepartments from './pages/hr/Departments';
 import HrEmployeeFiles from './pages/hr/EmployeeFiles';
 import HrEmployeeProfile from './pages/hr/EmployeeProfile';
@@ -55,6 +58,7 @@ import HrPositions from './pages/hr/Positions';
 import HrScheduleRequests from './pages/hr/ScheduleRequests';
 import HrScheduleTemplates from './pages/hr/ScheduleTemplates';
 import HrUnitSections from './pages/hr/UnitSections';
+import HrUserLogs from './pages/hr/UserLogs';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -73,6 +77,9 @@ const hrBuiltPaths = new Set([
   'schedule-requests',
   'employee-schedules',
   'my-schedule',
+  'announcements',
+  'user-logs',
+  'account-settings',
   'attendance',
 ]);
 
@@ -133,7 +140,7 @@ export default function App() {
             {/* HR panel (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['hr']} />}>
               <Route path="/hr" element={<HrLayout />}>
-                <Route index element={<ComingSoon title="Dashboard" />} />
+                <Route index element={<HrDashboard />} />
 
                 <Route path="accounts" element={<HrAccounts />} />
                 <Route path="employees" element={<HrEmployeeProfiles />} />
@@ -149,6 +156,9 @@ export default function App() {
                 <Route path="overtime" element={<HrOvertimeRequests />} />
                 <Route path="my-overtime" element={<HrMyOvertime />} />
                 <Route path="attendance" element={<HrAttendance />} />
+                <Route path="announcements" element={<HrAnnouncements />} />
+                <Route path="user-logs" element={<HrUserLogs />} />
+                <Route path="account-settings" element={<HrAccountSettings />} />
 
                 {/* Scheduling */}
                 <Route path="schedule-templates" element={<HrScheduleTemplates />} />
