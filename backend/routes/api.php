@@ -319,6 +319,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::put('schedule-batches/{schedule_batch}/reject', [ScheduleBatchControllerHr::class, 'reject'])
                 ->whereNumber('schedule_batch')->name('schedule-batches.reject');
 
+            // My Schedule: HR's own official schedule (Approved schedules only)
+            Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])->name('my-schedule');
+
             // Employee schedules: create for own department / unit only.
             // Fixed paths must be registered BEFORE the resource, otherwise
             // "roster" / "employees" / "export" are treated as {employee_schedule} ids

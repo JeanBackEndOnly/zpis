@@ -5,21 +5,29 @@ import type { ScheduleBatch } from '../../types/admin/scheduleBatch';
 export interface ScheduleBatchParams {
   page?: number;
   status?: string;
-  override?: 1; // only requests the admin may review (HR's own schedules)
+  override?: 1; // admin only: requests the admin may review (HR's own schedules)
   department_id?: number | string;
 }
 
-export const scheduleBatchService = {
-  list: async (params: ScheduleBatchParams = {}) =>
-    (await api.get<ApiResponse<PaginatedResponse<ScheduleBatch>>>('/admin/schedule-batches', { params })).data,
+// prefix: "admin" -> /admin/schedule-batches, "hr" -> /hr/schedule-batches
+export function createScheduleBatchService(prefix: 'admin' | 'hr') {
+  const base = `/${prefix}/schedule-batches`;
 
-  get: async (id: number) =>
-    (await api.get<ApiResponse<ScheduleBatch>>(`/admin/schedule-batches/${id}`)).data,
+  return {
+    list: async (params: ScheduleBatchParams = {}) =>
+      (await api.get<ApiResponse<PaginatedResponse<ScheduleBatch>>>(base, { params })).data,
 
-  approve: async (id: number, remark?: string) =>
-    (await api.put<ApiResponse<ScheduleBatch>>(`/admin/schedule-batches/${id}/approve`, { remark: remark || null })).data,
+    get: async (id: number) => (await api.get<ApiResponse<ScheduleBatch>>(`${base}/${id}`)).data,
 
-  // The remark is required
-  reject: async (id: number, remark: string) =>
-    (await api.put<ApiResponse<ScheduleBatch>>(`/admin/schedule-batches/${id}/reject`, { remark })).data,
-};
+    approve: async (id: number, remark?: string) =>
+      (await api.put<ApiResponse<ScheduleBatch>>(`${base}/${id}/approve`, { remark: remark || null })).data,
+
+    // The remark is required
+    reject: async (id: number, remark: string) =>
+      (await api.put<ApiResponse<ScheduleBatch>>(`${base}/${id}/reject`, { remark })).data,
+  };
+}
+
+export type ScheduleBatchService = ReturnType<typeof createScheduleBatchService>;
+
+export const scheduleBatchService = createScheduleBatchService('admin');

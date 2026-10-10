@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Models\EmployeeInformation;
 use App\Models\EmployeeSchedule;
+use App\Models\User;
 use App\Support\ScheduleScope;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -35,7 +36,7 @@ class EmployeeScheduleRequest extends FormRequest
                 $presence,
                 'integer',
                 Rule::exists('employee_information', 'id'),
-                // Admin: own department / unit only, as head assignment
+                // Admin and HR: own department / unit only, as head assignment
                 function (string $attribute, mixed $value, Closure $fail) {
                     if (! $this->outsideScope((int) $value)) {
                         return;
@@ -61,13 +62,13 @@ class EmployeeScheduleRequest extends FormRequest
     }
 
     /**
-     * True when the logged-in admin does not head the employee's department or unit section.
+     * True when the logged-in admin or HR user does not head the employee's department or unit section.
      */
     private function outsideScope(int $employeeInformationId): bool
     {
         $user = $this->user();
 
-        if (! $user?->isAdmin()) {
+        if (! $user?->hasRole(User::ROLE_ADMIN, User::ROLE_HR)) {
             return false;
         }
 

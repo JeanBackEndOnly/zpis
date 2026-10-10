@@ -36,6 +36,42 @@ import MyOvertime from './pages/MyOvertime';
 import AuditLogs from './pages/admin/AuditLogs';
 import ScheduleApprovals from './pages/admin/ScheduleApprovals';
 import ArchivedAccounts from './pages/admin/ArchivedAccounts';
+import HrAccounts from './pages/hr/Accounts';
+import HrDepartments from './pages/hr/Departments';
+import HrEmployeeFiles from './pages/hr/EmployeeFiles';
+import HrEmployeeProfile from './pages/hr/EmployeeProfile';
+import HrEmployeeProfiles from './pages/hr/EmployeeProfiles';
+import HrEmployeeSchedules from './pages/hr/EmployeeSchedules';
+import HrLeaveRequests from './pages/hr/LeaveRequests';
+import HrMyLeave from './pages/hr/MyLeave';
+import HrMyOvertime from './pages/hr/MyOvertime';
+import HrMyPersonnelFile from './pages/hr/MyPersonnelFile';
+import HrMySchedule from './pages/hr/MySchedule';
+import HrOvertimeRequests from './pages/hr/OvertimeRequests';
+import HrPersonnel201Files from './pages/hr/Personnel201Files';
+import HrPositions from './pages/hr/Positions';
+import HrScheduleRequests from './pages/hr/ScheduleRequests';
+import HrScheduleTemplates from './pages/hr/ScheduleTemplates';
+import HrUnitSections from './pages/hr/UnitSections';
+
+// HR pages that are built. Every other HR page in hrPages is still "coming soon".
+const hrBuiltPaths = new Set([
+  'accounts',
+  'employees',
+  'my-201-file',
+  'personnel-201-files',
+  'departments',
+  'unit-sections',
+  'positions',
+  'leave-management',
+  'my-leave',
+  'overtime',
+  'my-overtime',
+  'schedule-templates',
+  'schedule-requests',
+  'employee-schedules',
+  'my-schedule',
+]);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -90,13 +126,36 @@ export default function App() {
               </Route>
             </Route>
 
-            {/* HR panel (all pages are coming soon for now) */}
+            {/* HR panel (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['hr']} />}>
               <Route path="/hr" element={<HrLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
-                {hrPages.map((page) => (
-                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                ))}
+
+                <Route path="accounts" element={<HrAccounts />} />
+                <Route path="employees" element={<HrEmployeeProfiles />} />
+                <Route path="employees/:id" element={<HrEmployeeProfile />} />
+                <Route path="my-201-file" element={<HrMyPersonnelFile />} />
+                <Route path="personnel-201-files" element={<HrPersonnel201Files />} />
+                <Route path="personnel-201-files/:id" element={<HrEmployeeFiles />} />
+                <Route path="departments" element={<HrDepartments />} />
+                <Route path="unit-sections" element={<HrUnitSections />} />
+                <Route path="positions" element={<HrPositions />} />
+                <Route path="leave-management" element={<HrLeaveRequests />} />
+                <Route path="my-leave" element={<HrMyLeave />} />
+                <Route path="overtime" element={<HrOvertimeRequests />} />
+                <Route path="my-overtime" element={<HrMyOvertime />} />
+
+                {/* Scheduling */}
+                <Route path="schedule-templates" element={<HrScheduleTemplates />} />
+                <Route path="schedule-requests" element={<HrScheduleRequests />} />
+                <Route path="employee-schedules" element={<HrEmployeeSchedules />} />
+                <Route path="my-schedule" element={<HrMySchedule />} />
+
+                {hrPages
+                  .filter((page) => !hrBuiltPaths.has(page.path))
+                  .map((page) => (
+                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                  ))}
               </Route>
             </Route>
 

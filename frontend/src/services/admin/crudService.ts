@@ -9,8 +9,9 @@ export interface ListParams {
   [filter: string]: string | number | undefined; // extra filters such as user_role or status
 }
 
-export function createCrudService<T, P>(resource: string) {
-  const url = `/admin/${resource}`;
+// prefix: "admin" -> /admin/<resource>, "hr" -> /hr/<resource>
+export function createCrudService<T, P>(resource: string, prefix: 'admin' | 'hr' = 'admin') {
+  const url = `/${prefix}/${resource}`;
 
   return {
     list: async (params: ListParams = {}) =>

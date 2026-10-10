@@ -53,7 +53,7 @@ class DatabaseSeeder extends Seeder
                 [
                     'first_name' => $account['first_name'],
                     'last_name'  => $account['last_name'],
-                    'password'   => 'password', // auto-hashed by the 'hashed' cast
+                    'password'   => 'password', 
                     'user_role'  => $account['user_role'],
                     'status'     => User::STATUS_ACTIVE,
                 ]

@@ -46,11 +46,14 @@ class ScheduleTemplateRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'schedule_name.required' => 'The department name is required.',
-            'schedule_name.unique'   => 'This department already exists.',
-            'shift.required' => 'The Schedule shift is required.',
-            'schedule_from.required' => 'The schedule from is required.',
-            'schedule_to.required'   => 'This schedule to is required.',
+            'schedule_name.required' => 'The schedule name is required.',
+            'schedule_name.unique'   => 'This schedule name already exists.',
+            'schedule_name.max'      => 'The schedule name may not be longer than 10 characters.',
+            'shift.required'         => 'The shift is required.',
+            'schedule_from.required' => 'The start time is required.',
+            'schedule_from.date_format' => 'The start time must use the format HH:MM.',
+            'schedule_to.required'   => 'The end time is required.',
+            'schedule_to.date_format' => 'The end time must use the format HH:MM.',
         ];
     }
 }
