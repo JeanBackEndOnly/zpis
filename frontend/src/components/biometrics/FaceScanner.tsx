@@ -27,7 +27,7 @@ export default function FaceScanner({
   autoStart = false,
   onCapture,
 }: Props) {
-  const { videoRef, status, error, start, stop, captureDescriptor } = useFaceRecognition();
+  const { videoRef, status, error, start, stop, captureDescriptor, captureLiveDescriptor } = useFaceRecognition();
   const [descriptors, setDescriptors] = useState<number[][]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -47,7 +47,7 @@ export default function FaceScanner({
     }
   }, [autoStart, start]);
 
-  // Kiosk: keep looking for a face while the camera is on, send the first one found, only once
+  // Kiosk: wait for a live face (the person must blink once), send the first one found, only once
   useEffect(() => {
     if (!autoScan || status !== 'ready') return;
     let cancelled = false;
@@ -56,7 +56,7 @@ export default function FaceScanner({
     const look = async () => {
       if (cancelled || captureSent.current) return;
       try {
-        const descriptor = await captureDescriptor();
+        const descriptor = await captureLiveDescriptor();
         if (cancelled) return;
         if (descriptor) {
           captureSent.current = true;
@@ -67,15 +67,15 @@ export default function FaceScanner({
       } catch {
         // could not read this frame, try the next one
       }
-      timer = setTimeout(() => void look(), 700);
+      timer = setTimeout(() => void look(), 300);
     };
 
-    timer = setTimeout(() => void look(), 700);
+    timer = setTimeout(() => void look(), 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [autoScan, status, captureDescriptor]);
+  }, [autoScan, status, captureLiveDescriptor]);
 
   const cameraState: StepState = status === 'loading' ? 'loading' : status === 'ready' ? 'done' : status === 'error' ? 'fail' : 'pending';
   const done = descriptors.length >= required;
@@ -154,7 +154,7 @@ export default function FaceScanner({
       ) : onCapture ? (
         <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
           {status === 'ready'
-            ? 'Look at the camera. Your face is scanned automatically.'
+            ? 'Look at the camera and blink once. Your face is scanned automatically.'
             : status === 'loading'
               ? 'Starting the camera...'
               : 'Press "Start camera" to begin.'}

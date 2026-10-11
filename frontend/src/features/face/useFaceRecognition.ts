@@ -42,6 +42,17 @@ function loadFaceApi(): Promise<FaceApi> {
   return facePromise;
 }
 
+// Blink detection (eye aspect ratio): open eyes are about 0.3, a closed eye drops below 0.2
+const EAR_OPEN = 0.25;
+const EAR_CLOSED = 0.2;
+
+type Point = { x: number; y: number };
+
+function eyeAspectRatio(eye: Point[]): number {
+  const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+  return (dist(eye[1], eye[5]) + dist(eye[2], eye[4])) / (2 * dist(eye[0], eye[3]));
+}
+
 function cameraErrorMessage(err: unknown): string {
   const name = err instanceof DOMException ? err.name : '';
   if (name === 'NotAllowedError') return 'Camera permission was denied. Allow camera access in the browser and try again.';
@@ -104,6 +115,49 @@ export function useFaceRecognition() {
     return Array.from(result.descriptor, (value) => Number(value.toFixed(6)));
   }, []);
 
+  /**
+   * Liveness check for the kiosk: wait for the person to blink once, then return the face as 128 numbers.
+   * A photo held up to the camera never blinks, so it times out and returns null.
+   * (This runs in the browser, so it protects against a photo shown to the kiosk camera.
+   * Protection against someone calling the API directly is the kiosk key and the IP allow-list on the server.)
+   */
+  const captureLiveDescriptor = useCallback(
+    async (timeoutMs = 6000): Promise<number[] | null> => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return null;
+      const faceapi = await loadFaceApi();
+      const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+      const deadline = Date.now() + timeoutMs;
+      let openFrames = 0;
+      let closed = false;
+
+      while (Date.now() < deadline) {
+        if (!videoRef.current || !streamRef.current) return null; // camera was stopped
+        const found = await faceapi.detectSingleFace(video, options).withFaceLandmarks();
+
+        if (!found) {
+          openFrames = 0;
+          closed = false;
+        } else {
+          const ear =
+            (eyeAspectRatio(found.landmarks.getLeftEye()) + eyeAspectRatio(found.landmarks.getRightEye())) / 2;
+
+          if (ear >= EAR_OPEN) {
+            if (closed) return await captureDescriptor(); // eyes closed, then open again = one blink
+            openFrames += 1;
+          } else if (ear < EAR_CLOSED && openFrames >= 2) {
+            closed = true;
+          }
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+
+      return null;
+    },
+    [captureDescriptor],
+  );
+
   // Turn the camera off when leaving the page
   useEffect(() => {
     return () => {
@@ -112,5 +166,5 @@ export function useFaceRecognition() {
     };
   }, []);
 
-  return { videoRef, status, error, start, stop, captureDescriptor };
+  return { videoRef, status, error, start, stop, captureDescriptor, captureLiveDescriptor };
 }

@@ -13,6 +13,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -42,6 +43,22 @@ class AttendanceKioskController extends Controller
         ]);
 
         try {
+            // Replay protection: a live camera never produces the same 128 numbers twice,
+            // so a descriptor that was already used (a captured request sent again) is refused.
+            $fingerprint = 'face-scan:' . hash('sha256', implode(',', array_map(
+                fn ($v) => number_format((float) $v, 4, '.', ''),
+                $data['descriptor']
+            )));
+
+            if (! Cache::add($fingerprint, 1, now()->addDays(7))) {
+                Log::warning('Attendance kiosk: repeated face descriptor refused (possible replay).', ['ip' => $request->ip()]);
+
+                return response()->json([
+                    'status' => 0,
+                    'message' => 'This scan was already used. Please scan again.',
+                ], 422);
+            }
+
             $candidates = User::query()
                 ->active()
                 ->whereNotNull('face_enrolled_at')
@@ -54,6 +71,13 @@ class AttendanceKioskController extends Controller
             }
 
             $score = max(0, min(100, (int) round((1 - $match['distance']) * 100)));
+
+            // Audit trail for face scans: who, from where, how close the match was
+            Log::info('Attendance kiosk: face scan accepted.', [
+                'user_id' => $match['user']->id,
+                'ip' => $request->ip(),
+                'distance' => round($match['distance'], 4),
+            ]);
 
             return $this->record($match['user'], Attendance::METHOD_FACE, $score, $data['action'] ?? null);
         } catch (\Throwable $e) {

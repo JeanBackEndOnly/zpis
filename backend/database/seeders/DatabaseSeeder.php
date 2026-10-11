@@ -12,6 +12,7 @@ use App\Models\UnitSection;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -30,11 +31,59 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        // This seeder creates SAMPLE accounts and data. Never put them on a live system.
+        if (app()->environment('production') && ! env('SEED_ALLOW_PRODUCTION', false)) {
+            $this->command?->error('Refusing to seed sample accounts in production. Set SEED_ALLOW_PRODUCTION=true only if you really mean it.');
+
+            return;
+        }
+
         $this->seedAccounts();
         $this->seedOrganization();
         $this->seedEmployees();
         $this->seedLeaveRequests();
         $this->seedLeaveCredits();
+    }
+
+    /**
+     * Password for the sample accounts: SEED_DEFAULT_PASSWORD from .env if set,
+     * otherwise a random one that is printed once in the console.
+     * It is only applied when an account is first created, so re-running the
+     * seeder never resets a password that someone has already changed.
+     */
+    private function seedPassword(): string
+    {
+        static $password = null;
+
+        if ($password === null) {
+            $password = (string) env('SEED_DEFAULT_PASSWORD', '');
+
+            if (strlen($password) < 12) {
+                $password = Str::random(20);
+                $this->command?->warn('Sample account password (shown once, change it after first login): ' . $password);
+            }
+        }
+
+        return $password;
+    }
+
+    /** Create the account if it is missing; update everything except the password if it exists. */
+    private function seedUser(array $account): void
+    {
+        $user = User::firstOrNew(['email' => $account['email']]);
+
+        $user->fill([
+            'first_name' => $account['first_name'],
+            'last_name'  => $account['last_name'],
+            'user_role'  => $account['user_role'],
+            'status'     => $account['status'] ?? User::STATUS_ACTIVE,
+        ]);
+
+        if (! $user->exists) {
+            $user->password = $this->seedPassword();
+        }
+
+        $user->save();
     }
 
     private function seedAccounts(): void
@@ -45,43 +94,17 @@ class DatabaseSeeder extends Seeder
             ['email' => 'payroll@example.com',  'user_role' => User::ROLE_PAYROLL,  'first_name' => 'Paolo',   'last_name' => 'Santos'],
             ['email' => 'head@example.com',     'user_role' => User::ROLE_HEAD,     'first_name' => 'Henry',   'last_name' => 'Cruz'],
             ['email' => 'employee@example.com', 'user_role' => User::ROLE_EMPLOYEE, 'first_name' => 'Emma',    'last_name' => 'Garcia'],
+
+            // Optional: accounts to test the login status check
+            ['email' => 'deactivated@example.com', 'user_role' => User::ROLE_EMPLOYEE, 'first_name' => 'Dina', 'last_name' => 'Lopez',
+             'status' => User::STATUS_DEACTIVATED],
+            ['email' => 'inactive@example.com',    'user_role' => User::ROLE_EMPLOYEE, 'first_name' => 'Ian',  'last_name' => 'Mendoza',
+             'status' => User::STATUS_INACTIVE],
         ];
 
         foreach ($accounts as $account) {
-            User::updateOrCreate(
-                ['email' => $account['email']],
-                [
-                    'first_name' => $account['first_name'],
-                    'last_name'  => $account['last_name'],
-                    'password'   => 'password', 
-                    'user_role'  => $account['user_role'],
-                    'status'     => User::STATUS_ACTIVE,
-                ]
-            );
+            $this->seedUser($account);
         }
-
-        // Optional: accounts to test the login status check
-        User::updateOrCreate(
-            ['email' => 'deactivated@example.com'],
-            [
-                'first_name' => 'Dina',
-                'last_name'  => 'Lopez',
-                'password'   => 'password',
-                'user_role'  => User::ROLE_EMPLOYEE,
-                'status'     => User::STATUS_DEACTIVATED,
-            ]
-        );
-
-        User::updateOrCreate(
-            ['email' => 'inactive@example.com'],
-            [
-                'first_name' => 'Ian',
-                'last_name'  => 'Mendoza',
-                'password'   => 'password',
-                'user_role'  => User::ROLE_EMPLOYEE,
-                'status'     => User::STATUS_INACTIVE,
-            ]
-        );
     }
 
     /**
