@@ -62,6 +62,8 @@ import HrUserLogs from './pages/hr/UserLogs';
 import HeadLeaveEndorsements from './pages/head/LeaveEndorsements';
 import HeadMyLeave from './pages/head/MyLeave';
 import HeadMyOvertime from './pages/head/MyOvertime';
+import HeadMySchedule from './pages/head/MySchedule';
+import HeadScheduleRequests from './pages/head/ScheduleRequests';
 import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
@@ -88,7 +90,14 @@ const hrBuiltPaths = new Set([
 ]);
 
 // Head pages that are built. Every other Head page in headPages is still "coming soon".
-const headBuiltPaths = new Set(['my-leave', 'leave-endorsements', 'my-overtime', 'overtime-endorsements']);
+const headBuiltPaths = new Set([
+  'schedule-requests',
+  'my-schedule',
+  'my-leave',
+  'leave-endorsements',
+  'my-overtime',
+  'overtime-endorsements',
+]);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -185,6 +194,10 @@ export default function App() {
             <Route element={<RequireAuth roles={['head']} />}>
               <Route path="/head" element={<HeadLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
+
+                {/* Scheduling */}
+                <Route path="schedule-requests" element={<HeadScheduleRequests />} />
+                <Route path="my-schedule" element={<HeadMySchedule />} />
 
                 {/* Leave Management */}
                 <Route path="my-leave" element={<HeadMyLeave />} />

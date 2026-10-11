@@ -13,9 +13,14 @@ class ScheduleBatchPolicy
         return $user->hasRole(User::ROLE_ADMIN, User::ROLE_HR);
     }
 
+    // Admin and HR see every request; a Head sees only the ones they created
     public function view(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return $user->hasRole(User::ROLE_ADMIN, User::ROLE_HR);
+        if ($user->hasRole(User::ROLE_ADMIN, User::ROLE_HR)) {
+            return true;
+        }
+
+        return $this->ownedByHead($user, $scheduleBatch);
     }
 
     /**
@@ -48,19 +53,28 @@ class ScheduleBatchPolicy
         return false;
     }
 
-    // Heads create and submit their requests (not part of the admin screens)
+    // Heads create their schedule requests (the department / unit scope is checked in the controller)
     public function create(User $user): bool
     {
-        return false;
+        return $user->isHead();
     }
 
+    // A Head edits and resubmits their own request while it is a Draft or was Rejected
     public function update(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return false;
+        return $this->ownedByHead($user, $scheduleBatch)
+            && in_array($scheduleBatch->status, [ScheduleBatch::STATUS_DRAFT, ScheduleBatch::STATUS_REJECTED], true);
     }
 
+    // A Head can only discard their own Draft (nothing official has been created yet)
     public function delete(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return false;
+        return $this->ownedByHead($user, $scheduleBatch)
+            && $scheduleBatch->status === ScheduleBatch::STATUS_DRAFT;
+    }
+
+    private function ownedByHead(User $user, ScheduleBatch $scheduleBatch): bool
+    {
+        return $user->isHead() && $scheduleBatch->created_by === $user->id;
     }
 }

@@ -45,6 +45,7 @@ use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 // ---------------------------------------------------------------------------
 use App\Http\Controllers\Head\LeaveEndorsementController as LeaveEndorsementControllerHead;
 use App\Http\Controllers\Head\OvertimeEndorsementController as OvertimeEndorsementControllerHead;
+use App\Http\Controllers\Head\ScheduleRequestController as ScheduleRequestControllerHead;
 
 // ---------------------------------------------------------------------------
 // Shared / public controllers
@@ -443,5 +444,28 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->whereNumber('overtime_detail')->name('overtime-endorsements.show');
             Route::put('overtime-endorsements/{overtime_detail}/endorse', [OvertimeEndorsementControllerHead::class, 'endorse'])
                 ->whereNumber('overtime_detail')->name('overtime-endorsements.endorse');
+
+            // Scheduling > Schedule Requests: a Head creates, edits and submits schedules for the
+            // department / unit section they head. HR approves or rejects (with a remark).
+            Route::get('schedule-requests/options', [ScheduleRequestControllerHead::class, 'options'])
+                ->name('schedule-requests.options');
+            Route::get('schedule-requests', [ScheduleRequestControllerHead::class, 'index'])
+                ->name('schedule-requests.index');
+            Route::post('schedule-requests', [ScheduleRequestControllerHead::class, 'store'])
+                ->name('schedule-requests.store');
+            Route::get('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'show'])
+                ->whereNumber('schedule_batch')->name('schedule-requests.show');
+            Route::put('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'update'])
+                ->whereNumber('schedule_batch')->name('schedule-requests.update');
+            Route::put('schedule-requests/{schedule_batch}/entries', [ScheduleRequestControllerHead::class, 'saveEntries'])
+                ->whereNumber('schedule_batch')->name('schedule-requests.entries');
+            Route::put('schedule-requests/{schedule_batch}/submit', [ScheduleRequestControllerHead::class, 'submit'])
+                ->whereNumber('schedule_batch')->name('schedule-requests.submit');
+            Route::delete('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'destroy'])
+                ->whereNumber('schedule_batch')->name('schedule-requests.destroy');
+
+            // Scheduling > My Schedule: the Head's own approved schedule (view only)
+            Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])
+                ->name('my-schedule');
         });
 });

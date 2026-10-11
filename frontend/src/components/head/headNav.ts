@@ -4,7 +4,14 @@ import type { NavItem } from '../admin/adminNav';
 /** Sidebar for the Head role (Role-Permission Matrix). */
 export const headNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/head', end: true },
-  { label: 'Scheduling', icon: CalendarClock, to: '/head/schedule-requests' },
+  {
+    label: 'Scheduling',
+    icon: CalendarClock,
+    children: [
+      { label: 'Schedule Requests', to: '/head/schedule-requests' },
+      { label: 'My Schedule', to: '/head/my-schedule' },
+    ],
+  },
   {
     label: 'Leave Management',
     icon: CalendarDays,
@@ -29,6 +36,7 @@ export const headNav: NavItem[] = [
 /** Every Head page. Pages listed in headBuiltPaths (App.tsx) are real; the rest are still "coming soon". */
 export const headPages: { path: string; title: string }[] = [
   { path: 'schedule-requests', title: 'Schedule Requests' },
+  { path: 'my-schedule', title: 'My Schedule' },
   { path: 'my-leave', title: 'My Leave' },
   { path: 'leave-endorsements', title: 'Endorse Leave' },
   { path: 'my-overtime', title: 'My Overtime' },
