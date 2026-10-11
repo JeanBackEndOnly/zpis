@@ -43,6 +43,7 @@ use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 // ---------------------------------------------------------------------------
 // Head controllers (suffix "Head")
 // ---------------------------------------------------------------------------
+use App\Http\Controllers\Head\DashboardController as DashboardControllerHead;
 use App\Http\Controllers\Head\LeaveEndorsementController as LeaveEndorsementControllerHead;
 use App\Http\Controllers\Head\OvertimeEndorsementController as OvertimeEndorsementControllerHead;
 use App\Http\Controllers\Head\Personnel201FileController as Personnel201FileControllerHead;
@@ -426,6 +427,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->prefix('head')
         ->name('head.')
         ->group(function () {
+
+            // Dashboard: Account Summary (the Head's own summary + what waits for an endorsement)
+            Route::get('dashboard', [DashboardControllerHead::class, 'summary'])->name('dashboard');
 
             // Leave > Endorse (optional): requests of the department / unit this Head heads.
             // Endorsing is a recommendation only. HR still approves or disapproves.

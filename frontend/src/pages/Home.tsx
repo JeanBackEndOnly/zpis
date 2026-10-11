@@ -32,7 +32,7 @@ export default function Home() {
   // Admin, HR, Head and Employee each have their own panel
   const hasPanel = role === 'admin' || role === 'hr' || role === 'head' || role === 'employee';
 
-  // Payroll has no panel yet, so this page is its way into "My leave requests".
+  // Payroll has no panel yet, so this page is its way into "My leave requests" and "My overtime requests".
   const showMyLeave = role === 'payroll';
 
   async function handleLogout() {
@@ -83,13 +83,22 @@ export default function Home() {
               )}
 
               {showMyLeave && (
-                <Link
-                  to="/overtime"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
-                >
-                  <Clock className="h-4 w-4" />
-                  My overtime requests
-                </Link>
+                <>
+                  <Link
+                    to="/leave"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
+                  >
+                    <CalendarDays className="h-4 w-4" />
+                    My leave requests
+                  </Link>
+                  <Link
+                    to="/overtime"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
+                  >
+                    <Clock className="h-4 w-4" />
+                    My overtime requests
+                  </Link>
+                </>
               )}
 
               <Button variant="secondary" className="py-2.5" onClick={handleLogout} loading={signingOut}>

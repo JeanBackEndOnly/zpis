@@ -59,7 +59,9 @@ import HrScheduleRequests from './pages/hr/ScheduleRequests';
 import HrScheduleTemplates from './pages/hr/ScheduleTemplates';
 import HrUnitSections from './pages/hr/UnitSections';
 import HrUserLogs from './pages/hr/UserLogs';
+import HeadAccountSettings from './pages/head/AccountSettings';
 import HeadAnnouncements from './pages/head/Announcements';
+import HeadDashboard from './pages/head/Dashboard';
 import HeadLeaveEndorsements from './pages/head/LeaveEndorsements';
 import HeadMyLeave from './pages/head/MyLeave';
 import HeadMyOvertime from './pages/head/MyOvertime';
@@ -101,6 +103,7 @@ const headBuiltPaths = new Set([
   'overtime-endorsements',
   'my-201-file',
   'announcements',
+  'account-settings',
 ]);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
@@ -197,7 +200,7 @@ export default function App() {
             {/* Head panel (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['head']} />}>
               <Route path="/head" element={<HeadLayout />}>
-                <Route index element={<ComingSoon title="Dashboard" />} />
+                <Route index element={<HeadDashboard />} />
 
                 {/* Scheduling */}
                 <Route path="schedule-requests" element={<HeadScheduleRequests />} />
@@ -216,6 +219,9 @@ export default function App() {
 
                 {/* Manage Announcement */}
                 <Route path="announcements" element={<HeadAnnouncements />} />
+
+                {/* Account Settings */}
+                <Route path="account-settings" element={<HeadAccountSettings />} />
 
                 {headPages
                   .filter((page) => !headBuiltPaths.has(page.path))
