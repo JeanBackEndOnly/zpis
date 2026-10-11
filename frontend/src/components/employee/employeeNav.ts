@@ -5,16 +5,16 @@ import type { NavItem } from '../admin/adminNav';
 export const employeeNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/employee', end: true },
   { label: 'Leave Management', icon: CalendarDays, to: '/employee/my-leave' },
-  { label: 'Overtime', icon: Clock, to: '/employee/my-overtime' },
+  { label: 'My Overtime', icon: Clock, to: '/employee/my-overtime' },
   { label: 'My Schedule', icon: CalendarClock, to: '/employee/my-schedule' },
   { label: 'My 201 File', icon: FolderOpen, to: '/employee/my-201-file' },
   { label: 'Account Settings', icon: UserCog, to: '/employee/account-settings' },
 ];
 
-/** Every Employee page (all "coming soon" for now). Replace an entry with a real page when it is built. */
+/** Every Employee page. Pages listed in employeeBuiltPaths (App.tsx) are real; the rest are still "coming soon". */
 export const employeePages: { path: string; title: string }[] = [
   { path: 'my-leave', title: 'Leave Management' },
-  { path: 'my-overtime', title: 'Overtime' },
+  { path: 'my-overtime', title: 'My Overtime' },
   { path: 'my-schedule', title: 'My Schedule' },
   { path: 'my-201-file', title: 'My 201 File' },
   { path: 'account-settings', title: 'Account Settings' },

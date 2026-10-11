@@ -69,6 +69,7 @@ import HeadMyPersonnelFile from './pages/head/MyPersonnelFile';
 import HeadMySchedule from './pages/head/MySchedule';
 import HeadScheduleRequests from './pages/head/ScheduleRequests';
 import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
+import EmployeeMyOvertime from './pages/employee/MyOvertime';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -105,6 +106,9 @@ const headBuiltPaths = new Set([
   'announcements',
   'account-settings',
 ]);
+
+// Employee pages that are built. Every other Employee page in employeePages is still "coming soon".
+const employeeBuiltPaths = new Set(['my-overtime']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -231,13 +235,19 @@ export default function App() {
               </Route>
             </Route>
 
-            {/* Employee portal (all pages are coming soon for now) */}
+            {/* Employee portal (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['employee']} />}>
               <Route path="/employee" element={<EmployeeLayout />}>
                 <Route index element={<ComingSoon title="Dashboard" />} />
-                {employeePages.map((page) => (
-                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
-                ))}
+
+                {/* Overtime */}
+                <Route path="my-overtime" element={<EmployeeMyOvertime />} />
+
+                {employeePages
+                  .filter((page) => !employeeBuiltPaths.has(page.path))
+                  .map((page) => (
+                    <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                  ))}
               </Route>
             </Route>
 
