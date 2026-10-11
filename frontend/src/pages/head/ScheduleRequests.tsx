@@ -6,7 +6,7 @@ import Modal from '../../components/Modal/Modal';
 import { useToast } from '../../hooks/useToast';
 import { formatDate } from '../../lib/dateRange';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
-import { scheduleRequestService } from '../../services/head/scheduleRequestService';
+import { scheduleRequestService, type ScheduleRequestService } from '../../services/head/scheduleRequestService';
 import type { ScheduleBatchStatus } from '../../types/admin/scheduleBatch';
 import type { HeadScheduleRequest, HeadScope } from '../../types/head/schedule';
 import ScheduleRequestEditor from './ScheduleRequestEditor';
@@ -82,11 +82,13 @@ function buildTargets(scope: HeadScope): TargetOption[] {
 function NewRequestModal({
   open,
   targets,
+  service,
   onClose,
   onCreated,
 }: {
   open: boolean;
   targets: TargetOption[];
+  service: ScheduleRequestService;
   onClose: () => void;
   onCreated: (batch: HeadScheduleRequest) => void;
 }) {
@@ -116,7 +118,7 @@ function NewRequestModal({
     setError('');
     setSaving(true);
     try {
-      const res = await scheduleRequestService.create({
+      const res = await service.create({
         department_id: chosen.department_id,
         unit_section_id: chosen.unit_section_id,
         period_start: start,
@@ -173,8 +175,15 @@ function NewRequestModal({
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
-// Head > Scheduling > Schedule Requests
-export default function ScheduleRequests() {
+interface Props {
+  service?: ScheduleRequestService; // head API (default) or admin API
+  audience?: 'head' | 'admin';
+}
+
+// Head / Admin > Scheduling > Schedule Requests.
+// Whoever heads a department or unit section never assigns schedules directly:
+// they file a request and HR approves or rejects it.
+export default function ScheduleRequests({ service = scheduleRequestService, audience = 'head' }: Props) {
   const toast = useToast();
   const [rows, setRows] = useState<HeadScheduleRequest[]>([]);
   const [page, setPage] = useState(1);
@@ -190,7 +199,7 @@ export default function ScheduleRequests() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await scheduleRequestService.list({ page, status: status || undefined });
+      const res = await service.list({ page, status: status || undefined });
       setRows(res.data.data);
       setLastPage(res.data.last_page);
     } catch (err) {
@@ -198,14 +207,14 @@ export default function ScheduleRequests() {
     } finally {
       setLoading(false);
     }
-  }, [page, status, toast]);
+  }, [service, page, status, toast]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   useEffect(() => {
-    scheduleRequestService
+    service
       .options()
       .then((res) => setTargets(buildTargets(res.data.scope)))
       .catch((err) => toast.error(getErrorMessage(err)));
@@ -216,7 +225,7 @@ export default function ScheduleRequests() {
     if (!discarding) return;
     setBusy(true);
     try {
-      const res = await scheduleRequestService.discard(discarding.id);
+      const res = await service.discard(discarding.id);
       toast.success(res.message);
       setDiscarding(null);
       load();
@@ -230,6 +239,7 @@ export default function ScheduleRequests() {
   if (openId !== null) {
     return (
       <ScheduleRequestEditor
+        service={service}
         batchId={openId}
         onBack={() => {
           setOpenId(null);
@@ -258,7 +268,9 @@ export default function ScheduleRequests() {
 
       {!targets.length && (
         <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          You are not assigned as the head of a department or unit section yet, so you cannot create schedule requests. Please contact HR or an administrator.
+          {audience === 'admin'
+            ? 'You are not assigned as the head of a department or unit section yet, so you cannot create schedule requests. Assign your employee record as the head under System Management (Department or Unit Section) first.'
+            : 'You are not assigned as the head of a department or unit section yet, so you cannot create schedule requests. Please contact HR or an administrator.'}
         </p>
       )}
 
@@ -342,6 +354,7 @@ export default function ScheduleRequests() {
       <NewRequestModal
         open={showNew}
         targets={targets}
+        service={service}
         onClose={() => setShowNew(false)}
         onCreated={(batch) => {
           setShowNew(false);

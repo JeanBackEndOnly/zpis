@@ -36,6 +36,8 @@ export type NavItem = NavLinkItem | NavGroupItem;
  * Admin sidebar, in the order of "Navigation Requirements by Role" (section 3).
  * - Payroll and Payslip are not in the admin part of the Role-Permission Matrix, so they are not listed.
  * - "201 Files" holds My 201 File (the admin's own file) and Employee 201 Documents (any employee).
+ * - Scheduling: the admin views every schedule. If the admin heads a department / unit section, the schedule is
+ *   filed under "My Schedule Requests" and HR approves it (the admin never assigns schedules directly).
  * - Biometric Verify is not in the matrix (open question in section 8), so it is kept as it was.
  */
 export const adminNav: NavItem[] = [
@@ -66,6 +68,7 @@ export const adminNav: NavItem[] = [
     children: [
       { label: 'Schedule Template', to: '/admin/schedule-templates' },
       { label: 'Employee Schedule', to: '/admin/employee-schedules' },
+      { label: 'My Schedule Requests', to: '/admin/schedule-requests' },
       { label: 'Schedule Approvals', to: '/admin/schedule-approvals' },
       { label: 'My Schedule', to: '/admin/my-schedule' },
     ],

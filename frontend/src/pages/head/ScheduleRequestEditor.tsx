@@ -5,7 +5,7 @@ import Modal from '../../components/Modal/Modal';
 import { useToast } from '../../hooks/useToast';
 import { formatDate } from '../../lib/dateRange';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
-import { scheduleRequestService } from '../../services/head/scheduleRequestService';
+import { scheduleRequestService, type ScheduleRequestService } from '../../services/head/scheduleRequestService';
 import type { ScheduleBatchStatus } from '../../types/admin/scheduleBatch';
 import type { EntryChange, ScheduleRequestDetail } from '../../types/head/schedule';
 
@@ -46,8 +46,14 @@ function datesBetween(start: string, end: string): string[] {
   return list;
 }
 
-// Head > Scheduling > Schedule Requests: the shift grid of one request (employees x days)
-export default function ScheduleRequestEditor({ batchId, onBack }: { batchId: number; onBack: () => void }) {
+interface EditorProps {
+  batchId: number;
+  onBack: () => void;
+  service?: ScheduleRequestService; // head API (default) or admin API
+}
+
+// Head / Admin > Scheduling > Schedule Requests: the shift grid of one request (employees x days)
+export default function ScheduleRequestEditor({ batchId, onBack, service = scheduleRequestService }: EditorProps) {
   const toast = useToast();
   const [detail, setDetail] = useState<ScheduleRequestDetail | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -69,14 +75,14 @@ export default function ScheduleRequestEditor({ batchId, onBack }: { batchId: nu
 
   useEffect(() => {
     let cancelled = false;
-    scheduleRequestService
+    service
       .get(batchId)
       .then((res) => !cancelled && apply(res.data))
       .catch((err) => !cancelled && setLoadError(getErrorMessage(err)));
     return () => {
       cancelled = true;
     };
-  }, [batchId, apply]);
+  }, [batchId, apply, service]);
 
   // Saved shifts: employee|date -> template id
   const saved = useMemo(() => {
@@ -125,7 +131,7 @@ export default function ScheduleRequestEditor({ batchId, onBack }: { batchId: nu
 
   async function persist(): Promise<ScheduleRequestDetail | null> {
     if (!changes.length) return detail;
-    const res = await scheduleRequestService.saveEntries(batchId, changes);
+    const res = await service.saveEntries(batchId, changes);
     apply(res.data);
     return res.data;
   }
@@ -148,7 +154,7 @@ export default function ScheduleRequestEditor({ batchId, onBack }: { batchId: nu
     setSubmitting(true);
     try {
       await persist();
-      const res = await scheduleRequestService.submit(batchId);
+      const res = await service.submit(batchId);
       apply(res.data);
       setConfirmSubmit(false);
       toast.success(res.message);
@@ -167,7 +173,7 @@ export default function ScheduleRequestEditor({ batchId, onBack }: { batchId: nu
 
     setSavingPeriod(true);
     try {
-      const res = await scheduleRequestService.updatePeriod(batchId, {
+      const res = await service.updatePeriod(batchId, {
         period_start: periodStart,
         period_end: periodEnd,
       });

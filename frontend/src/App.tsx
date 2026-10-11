@@ -36,6 +36,7 @@ import AccountSettings from './pages/admin/AccountSettings';
 import MyOvertime from './pages/MyOvertime';
 import AuditLogs from './pages/admin/AuditLogs';
 import ScheduleApprovals from './pages/admin/ScheduleApprovals';
+import AdminScheduleRequests from './pages/admin/ScheduleRequests';
 import ArchivedAccounts from './pages/admin/ArchivedAccounts';
 import HrAccountSettings from './pages/hr/AccountSettings';
 import HrAccounts from './pages/hr/Accounts';
@@ -156,6 +157,7 @@ export default function App() {
                   <Route path="positions" element={<Positions />} />
                   <Route path="schedule-templates" element={<ScheduleTemplates />} />
                   <Route path="employee-schedules" element={<EmployeeSchedules />} />
+                  <Route path="schedule-requests" element={<AdminScheduleRequests />} />
                   <Route path="schedule-approvals" element={<ScheduleApprovals />} />
                   <Route path="my-schedule" element={<MySchedule />} />
                   <Route path="audit-logs" element={<AuditLogs />} />

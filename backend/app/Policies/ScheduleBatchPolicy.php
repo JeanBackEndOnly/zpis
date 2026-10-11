@@ -20,14 +20,15 @@ class ScheduleBatchPolicy
             return true;
         }
 
-        return $this->ownedByHead($user, $scheduleBatch);
+        return $this->ownedByCreator($user, $scheduleBatch);
     }
 
     /**
      * Approve or reject a submitted schedule request.
      *
      * - Nobody reviews their own request (separation of duties).
-     * - HR reviews requests from heads (and anyone who is not HR).
+     * - HR reviews requests from heads and from admins who head a department / unit
+     *   (anyone who is not HR).
      * - Admin only steps in as the override for HR's OWN schedule.
      */
     public function review(User $user, ScheduleBatch $scheduleBatch): bool
@@ -53,28 +54,29 @@ class ScheduleBatchPolicy
         return false;
     }
 
-    // Heads create their schedule requests (the department / unit scope is checked in the controller)
+    // Heads, and admins who are assigned as head of a department / unit section, create schedule
+    // requests for HR to approve (the department / unit scope is checked in the controller)
     public function create(User $user): bool
     {
-        return $user->isHead();
+        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN);
     }
 
-    // A Head edits and resubmits their own request while it is a Draft or was Rejected
+    // The creator edits and resubmits their own request while it is a Draft or was Rejected
     public function update(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return $this->ownedByHead($user, $scheduleBatch)
+        return $this->ownedByCreator($user, $scheduleBatch)
             && in_array($scheduleBatch->status, [ScheduleBatch::STATUS_DRAFT, ScheduleBatch::STATUS_REJECTED], true);
     }
 
-    // A Head can only discard their own Draft (nothing official has been created yet)
+    // The creator can only discard their own Draft (nothing official has been created yet)
     public function delete(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return $this->ownedByHead($user, $scheduleBatch)
+        return $this->ownedByCreator($user, $scheduleBatch)
             && $scheduleBatch->status === ScheduleBatch::STATUS_DRAFT;
     }
 
-    private function ownedByHead(User $user, ScheduleBatch $scheduleBatch): bool
+    private function ownedByCreator(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return $user->isHead() && $scheduleBatch->created_by === $user->id;
+        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN) && $scheduleBatch->created_by === $user->id;
     }
 }

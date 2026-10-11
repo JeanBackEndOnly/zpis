@@ -171,13 +171,16 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 interface Props {
   service: EmployeeScheduleService; // admin or HR employee-schedule API
   templateService: CrudService<ScheduleTemplate, ScheduleTemplatePayload>; // admin or HR schedule templates API
+  readOnly?: boolean; // Admin: view only (no assign, edit or remove)
+  readOnlyNotice?: ReactNode; // shown at the top when readOnly
 }
 
 /**
  * Employee schedules page shared by Admin and HR: the roster board, the assignment list,
- * and (inside a department / unit the user heads) assign, edit and remove.
+ * and (HR only, inside a department / unit the user heads) assign, edit and remove.
+ * Admin gets the same page as view only: an admin files a schedule request for HR instead.
  */
-export default function EmployeeSchedulesPage({ service, templateService }: Props) {
+export default function EmployeeSchedulesPage({ service, templateService, readOnly = false, readOnlyNotice }: Props) {
   const toast = useToast();
 
   // Reference data
@@ -265,7 +268,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
     () => new Set(employees.filter((e) => e.assignable).map((e) => String(e.department_id))),
     [employees],
   );
-  const canAssign = assignableIds.size > 0;
+  const canAssign = !readOnly && assignableIds.size > 0;
 
   const range = useMemo(
     () => rangeFor(rangeKey, month, customFrom, customTo),
@@ -508,10 +511,12 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
             <Download className="h-4 w-4" />
             Export CSV
           </Button>
-          <Button onClick={openCreate} disabled={refLoaded && !canAssign}>
-            <Plus className="h-4 w-4" />
-            Assign schedule
-          </Button>
+          {!readOnly && (
+            <Button onClick={openCreate} disabled={refLoaded && !canAssign}>
+              <Plus className="h-4 w-4" />
+              Assign schedule
+            </Button>
+          )}
         </div>
       </div>
 
@@ -520,7 +525,10 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
           Could not load the page options: {refError}
         </div>
       )}
-      {refLoaded && !canAssign && (
+      {readOnly && readOnlyNotice && (
+        <div className="mb-4 rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-800">{readOnlyNotice}</div>
+      )}
+      {refLoaded && !readOnly && !canAssign && (
         <div className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
           You can view every schedule, but you can only assign schedules inside a department or unit you are assigned
           to head. You are not assigned as head of any department or unit yet.
@@ -791,7 +799,7 @@ export default function EmployeeSchedulesPage({ service, templateService }: Prop
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        {assignableIds.has(row.employee_id) && (
+                        {!readOnly && assignableIds.has(row.employee_id) && (
                           <>
                             <button
                               onClick={() => openEdit(row)}

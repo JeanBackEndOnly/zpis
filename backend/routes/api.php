@@ -206,6 +206,28 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::put('schedule-batches/{schedule_batch}/reject', [ScheduleBatchControllerAdmin::class, 'reject'])
                 ->whereNumber('schedule_batch')->name('schedule-batches.reject');
 
+            // Schedule requests (admin who heads a department / unit section).
+            // The admin does NOT assign schedules directly. Same flow as a Head: create a Draft,
+            // assign the shifts, Submit to HR. HR approves or rejects (with a remark).
+            // The controller is the Head's one: it checks the head assignment (ScheduleScope)
+            // and ScheduleBatchPolicy lets an admin create and edit only their OWN requests.
+            Route::get('schedule-requests/options', [ScheduleRequestControllerHead::class, 'options'])
+                ->name('admin.schedule-requests.options');
+            Route::get('schedule-requests', [ScheduleRequestControllerHead::class, 'index'])
+                ->name('admin.schedule-requests.index');
+            Route::post('schedule-requests', [ScheduleRequestControllerHead::class, 'store'])
+                ->name('admin.schedule-requests.store');
+            Route::get('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'show'])
+                ->whereNumber('schedule_batch')->name('admin.schedule-requests.show');
+            Route::put('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'update'])
+                ->whereNumber('schedule_batch')->name('admin.schedule-requests.update');
+            Route::put('schedule-requests/{schedule_batch}/entries', [ScheduleRequestControllerHead::class, 'saveEntries'])
+                ->whereNumber('schedule_batch')->name('admin.schedule-requests.entries');
+            Route::put('schedule-requests/{schedule_batch}/submit', [ScheduleRequestControllerHead::class, 'submit'])
+                ->whereNumber('schedule_batch')->name('admin.schedule-requests.submit');
+            Route::delete('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'destroy'])
+                ->whereNumber('schedule_batch')->name('admin.schedule-requests.destroy');
+
             // Dashboard: Systems Summary
             Route::get('dashboard', [DashboardControllerAdmin::class, 'summary'])->name('dashboard');
 
@@ -251,9 +273,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::get('employee-schedules/roster', [EmployeeScheduleControllerAdmin::class, 'roster']);
             Route::get('employee-schedules/export', [EmployeeScheduleControllerAdmin::class, 'export']);
 
+            // View only: an admin does not assign schedules directly (see schedule-requests above)
             Route::apiResource('employee-schedules', EmployeeScheduleControllerAdmin::class)
                 ->parameters(['employee-schedules' => 'employee_schedule'])
-                ->only(['index', 'store', 'show', 'update', 'destroy']);
+                ->only(['index', 'show']);
 
             // Employee profile page: one GET loads everything, one PUT per tab (logged override)
             Route::prefix('employees/{user}')
