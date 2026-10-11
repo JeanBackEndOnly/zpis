@@ -59,9 +59,11 @@ import HrScheduleRequests from './pages/hr/ScheduleRequests';
 import HrScheduleTemplates from './pages/hr/ScheduleTemplates';
 import HrUnitSections from './pages/hr/UnitSections';
 import HrUserLogs from './pages/hr/UserLogs';
+import HeadAnnouncements from './pages/head/Announcements';
 import HeadLeaveEndorsements from './pages/head/LeaveEndorsements';
 import HeadMyLeave from './pages/head/MyLeave';
 import HeadMyOvertime from './pages/head/MyOvertime';
+import HeadMyPersonnelFile from './pages/head/MyPersonnelFile';
 import HeadMySchedule from './pages/head/MySchedule';
 import HeadScheduleRequests from './pages/head/ScheduleRequests';
 import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
@@ -97,6 +99,8 @@ const headBuiltPaths = new Set([
   'leave-endorsements',
   'my-overtime',
   'overtime-endorsements',
+  'my-201-file',
+  'announcements',
 ]);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
@@ -206,6 +210,12 @@ export default function App() {
                 {/* Overtime */}
                 <Route path="my-overtime" element={<HeadMyOvertime />} />
                 <Route path="overtime-endorsements" element={<HeadOvertimeEndorsements />} />
+
+                {/* Manage 201 Files */}
+                <Route path="my-201-file" element={<HeadMyPersonnelFile />} />
+
+                {/* Manage Announcement */}
+                <Route path="announcements" element={<HeadAnnouncements />} />
 
                 {headPages
                   .filter((page) => !headBuiltPaths.has(page.path))

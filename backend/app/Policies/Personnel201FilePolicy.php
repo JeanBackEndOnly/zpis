@@ -23,6 +23,25 @@ class Personnel201FilePolicy
         return $this->manage($user);
     }
 
+    // Head: My 201 File. A Head may only view / download documents of their OWN 201 file.
+    public function viewOwn(User $user, Personnel201File $file): bool
+    {
+        if (! $user->isHead()) {
+            return false;
+        }
+
+        $owner = $file->employee_information()->value('user_id');
+
+        return $owner !== null && (int) $owner === (int) $user->id;
+    }
+
+    // Head: add a document to their OWN 201 file (the controller always uses the signed-in
+    // Head's own employee record). Replace / edit / remove stay with Admin and HR.
+    public function createOwn(User $user): bool
+    {
+        return $user->isHead();
+    }
+
     public function create(User $user): bool
     {
         return $this->manage($user);

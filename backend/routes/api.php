@@ -45,6 +45,7 @@ use App\Http\Controllers\Hr\UsersController as UsersControllerHr;
 // ---------------------------------------------------------------------------
 use App\Http\Controllers\Head\LeaveEndorsementController as LeaveEndorsementControllerHead;
 use App\Http\Controllers\Head\OvertimeEndorsementController as OvertimeEndorsementControllerHead;
+use App\Http\Controllers\Head\Personnel201FileController as Personnel201FileControllerHead;
 use App\Http\Controllers\Head\ScheduleRequestController as ScheduleRequestControllerHead;
 
 // ---------------------------------------------------------------------------
@@ -210,7 +211,6 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->whereNumber('user')->withTrashed()->name('archived-users.restore');
 
             // Personnel 201 files: every employee's documents
-                        // Personnel 201 files: every employee's documents
             Route::prefix('personnel-201-files')
                 ->name('personnel-201-files.')
                 ->group(function () {
@@ -467,5 +467,20 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // Scheduling > My Schedule: the Head's own approved schedule (view only)
             Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])
                 ->name('my-schedule');
+
+            // Manage 201 Files > My 201 File: the Head's OWN documents (view, download and add).
+            // HR / Admin keep the file, so a Head cannot replace, edit or remove documents.
+            Route::get('personnel-201-file', [Personnel201FileControllerHead::class, 'show'])
+                ->name('personnel-201-file.show');
+            Route::post('personnel-201-file', [Personnel201FileControllerHead::class, 'store'])
+                ->name('personnel-201-file.store');
+            Route::get('personnel-201-file/{personnel_file}/download', [Personnel201FileControllerHead::class, 'download'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.download');
+
+            // Manage Announcement: a Head creates and views announcements and updates / deletes
+            // only their OWN (AnnouncementPolicy checks ownership). Same logic as HR, so the
+            // HR controller is reused: it only reads the logged-in user and the policy.
+            Route::apiResource('announcements', AnnouncementControllerHr::class)
+                ->only(['index', 'store', 'show', 'update', 'destroy']);
         });
 });
