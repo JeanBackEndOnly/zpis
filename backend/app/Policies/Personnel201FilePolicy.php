@@ -23,10 +23,10 @@ class Personnel201FilePolicy
         return $this->manage($user);
     }
 
-    // Head: My 201 File. A Head may only view / download documents of their OWN 201 file.
+    // Head and Employee: My 201 File. They may only view / download documents of their OWN 201 file.
     public function viewOwn(User $user, Personnel201File $file): bool
     {
-        if (! $user->isHead()) {
+        if (! $user->isHead() && ! $user->isEmployee()) {
             return false;
         }
 

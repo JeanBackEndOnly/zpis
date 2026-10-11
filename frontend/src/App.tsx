@@ -70,6 +70,7 @@ import HeadMySchedule from './pages/head/MySchedule';
 import HeadScheduleRequests from './pages/head/ScheduleRequests';
 import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
 import EmployeeMyOvertime from './pages/employee/MyOvertime';
+import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -108,7 +109,7 @@ const headBuiltPaths = new Set([
 ]);
 
 // Employee pages that are built. Every other Employee page in employeePages is still "coming soon".
-const employeeBuiltPaths = new Set(['my-overtime']);
+const employeeBuiltPaths = new Set(['my-overtime', 'my-201-file']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -242,6 +243,9 @@ export default function App() {
 
                 {/* Overtime */}
                 <Route path="my-overtime" element={<EmployeeMyOvertime />} />
+
+                {/* Manage 201 Files */}
+                <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
 
                 {employeePages
                   .filter((page) => !employeeBuiltPaths.has(page.path))

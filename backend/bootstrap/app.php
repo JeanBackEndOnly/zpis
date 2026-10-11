@@ -46,12 +46,18 @@ return Application::configure(basePath: dirname(__DIR__))
         RateLimiter::for('head', function (Request $request) {
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
+
+        // Employee routes: 120 requests per minute per user
+        RateLimiter::for('employee', function (Request $request) {
+            return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
+        });
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
             'hr' => \App\Http\Middleware\HrMiddleware::class,
             'head' => \App\Http\Middleware\HeadMiddleware::class,
+            'employee' => \App\Http\Middleware\EmployeeMiddleware::class,
             'kiosk' => \App\Http\Middleware\KioskKey::class,
         ]);
     })

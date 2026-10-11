@@ -50,6 +50,11 @@ use App\Http\Controllers\Head\Personnel201FileController as Personnel201FileCont
 use App\Http\Controllers\Head\ScheduleRequestController as ScheduleRequestControllerHead;
 
 // ---------------------------------------------------------------------------
+// Employee controllers (suffix "Employee")
+// ---------------------------------------------------------------------------
+use App\Http\Controllers\Employee\Personnel201FileController as Personnel201FileControllerEmployee;
+
+// ---------------------------------------------------------------------------
 // Shared / public controllers
 // ---------------------------------------------------------------------------
 use App\Http\Controllers\AccountController;
@@ -486,5 +491,27 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // HR controller is reused: it only reads the logged-in user and the policy.
             Route::apiResource('announcements', AnnouncementControllerHr::class)
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
+        });
+
+    /*
+    |----------------------------------------------------------------------
+    | EMPLOYEE only  ->  /employee/...   (EmployeeMiddleware, alias "employee")
+    | An Employee files and cancels their OWN leave / overtime through /leave-requests and
+    | /overtime-requests (shared, above).
+    |----------------------------------------------------------------------
+    */
+    Route::middleware(['employee', 'throttle:employee'])
+        ->prefix('employee')
+        ->name('employee.')
+        ->group(function () {
+
+            // Manage 201 Files > My 201 File: the Employee's OWN record. Only the contact number,
+            // address and emergency contact can be edited. Documents are view / download only.
+            Route::get('personnel-201-file', [Personnel201FileControllerEmployee::class, 'show'])
+                ->name('personnel-201-file.show');
+            Route::put('personnel-201-file', [Personnel201FileControllerEmployee::class, 'update'])
+                ->name('personnel-201-file.update');
+            Route::get('personnel-201-file/{personnel_file}/download', [Personnel201FileControllerEmployee::class, 'download'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.download');
         });
 });

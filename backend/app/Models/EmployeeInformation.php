@@ -35,6 +35,9 @@ class EmployeeInformation extends Model
         'city_muntinlupa',
         'province',
         'zip_code',
+        'emergency_contact_name',
+        'emergency_contact_relationship',
+        'emergency_contact_number',
     ];
 
     public function user(): BelongsTo
