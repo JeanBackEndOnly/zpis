@@ -52,6 +52,7 @@ use App\Http\Controllers\Head\ScheduleRequestController as ScheduleRequestContro
 // ---------------------------------------------------------------------------
 // Employee controllers (suffix "Employee")
 // ---------------------------------------------------------------------------
+use App\Http\Controllers\Employee\DashboardController as DashboardControllerEmployee;
 use App\Http\Controllers\Employee\Personnel201FileController as Personnel201FileControllerEmployee;
 
 // ---------------------------------------------------------------------------
@@ -504,6 +505,14 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->prefix('employee')
         ->name('employee.')
         ->group(function () {
+
+            // Dashboard: Account Summary (the Employee's own attendance, leave and overtime)
+            Route::get('dashboard', [DashboardControllerEmployee::class, 'summary'])->name('dashboard');
+
+            // View Schedule > My Schedule: the Employee's own approved schedule (view only).
+            // Same logic as HR / Head, the controller only reads the logged-in user.
+            Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])
+                ->name('my-schedule');
 
             // Manage 201 Files > My 201 File: the Employee's OWN record. Only the contact number,
             // address and emergency contact can be edited. Documents are view / download only.

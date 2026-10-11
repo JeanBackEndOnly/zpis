@@ -69,6 +69,8 @@ import HeadMyPersonnelFile from './pages/head/MyPersonnelFile';
 import HeadMySchedule from './pages/head/MySchedule';
 import HeadScheduleRequests from './pages/head/ScheduleRequests';
 import HeadOvertimeEndorsements from './pages/head/OvertimeEndorsements';
+import EmployeeAccountSettings from './pages/employee/AccountSettings';
+import EmployeeDashboard from './pages/employee/Dashboard';
 import EmployeeMyLeave from './pages/employee/MyLeave';
 import EmployeeMyOvertime from './pages/employee/MyOvertime';
 import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
@@ -110,7 +112,7 @@ const headBuiltPaths = new Set([
 ]);
 
 // Employee pages that are built. Every other Employee page in employeePages is still "coming soon".
-const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-201-file']);
+const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-201-file', 'account-settings']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -240,7 +242,7 @@ export default function App() {
             {/* Employee portal (pages not built yet show "coming soon") */}
             <Route element={<RequireAuth roles={['employee']} />}>
               <Route path="/employee" element={<EmployeeLayout />}>
-                <Route index element={<ComingSoon title="Dashboard" />} />
+                <Route index element={<EmployeeDashboard />} />
 
                 {/* Leave Management */}
                 <Route path="my-leave" element={<EmployeeMyLeave />} />
@@ -250,6 +252,9 @@ export default function App() {
 
                 {/* Manage 201 Files */}
                 <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
+
+                {/* Account Settings */}
+                <Route path="account-settings" element={<EmployeeAccountSettings />} />
 
                 {employeePages
                   .filter((page) => !employeeBuiltPaths.has(page.path))

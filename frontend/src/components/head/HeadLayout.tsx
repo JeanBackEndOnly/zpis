@@ -21,7 +21,12 @@ export default function HeadLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const initials = (user?.email ?? '?').slice(0, 2).toUpperCase();
+  const displayName = user?.full_name || user?.email || '';
+  // First letter of the first and last name, e.g. "Juan Dela Cruz" -> "JC"
+  const nameParts = (user?.full_name ?? '').split(/\s+/).filter(Boolean);
+  const initials = nameParts.length
+    ? `${nameParts[0][0]}${nameParts.length > 1 ? nameParts[nameParts.length - 1][0] : ''}`.toUpperCase()
+    : (user?.email ?? '?').slice(0, 2).toUpperCase();
 
   async function handleLogout() {
     await logout();
@@ -75,7 +80,7 @@ export default function HeadLayout() {
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-xs font-semibold text-red-700">
               {initials}
             </div>
-            <span className="hidden text-sm text-gray-600 sm:block">{user?.email}</span>
+            <span className="hidden text-sm text-gray-600 sm:block">{displayName}</span>
             <Button variant="secondary" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
               Logout
