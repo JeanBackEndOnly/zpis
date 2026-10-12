@@ -1,4 +1,7 @@
 """Quick self-test with synthetic fingerprint-like images (no real scanner needed)."""
+import os
+os.environ["ALLOW_NO_TOKEN"] = "1"  # local self-test only: the real service requires MATCHER_TOKEN
+
 import base64, cv2, numpy as np
 from app import app
 

@@ -12,6 +12,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -173,80 +174,91 @@ class AttendanceKioskController extends Controller
             ->first()
             ?->schedule_template;
 
-        $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested) {
+        try {
+            $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested) {
+                $row = Attendance::where('employee_id', $employee->id)
+                    ->whereDate('date', $today)
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->first();
+
+                // No attendance yet today
+                if ($row === null) {
+                    // Check-Out pressed, but nobody checked in
+                    if ($requested === 'time_out') {
+                        return 'no_check_in';
+                    }
+
+                    $late = $template !== null
+                        && $now->greaterThan(Carbon::parse($template->schedule_from)->addMinutes($graceMinutes));
+
+                    // Minutes late, counted from the start of the schedule (feeds the late deduction)
+                    $lateMinutes = $late
+                        ? max(0, (int) floor(abs(Carbon::parse($template->schedule_from)->diffInMinutes($now, false))))
+                        : 0;
+
+                    $row = Attendance::create([
+                        'employee_id' => $employee->id,
+                        'date' => $today,
+                        'time_in' => $now->format('H:i:s'),
+                        'time_in_method' => $method,
+                        'attendance_status' => $late ? 'late' : 'present',
+                        'late_minutes' => $lateMinutes,
+                    ]);
+
+                    return 'time_in';
+                }
+
+                // Check-In pressed, but there is already a record today
+                if ($requested === 'time_in') {
+                    return $row->time_out !== null ? 'already_done' : 'already_in';
+                }
+
+                // Already timed out today: nothing more to record
+                if ($row->time_out !== null) {
+                    return 'already_done';
+                }
+
+                // Scanned again too soon after the time in: ignore it
+                $timeIn = Carbon::parse($today . ' ' . $row->time_in);
+                if ($timeIn->diffInMinutes($now, false) < $waitMinutes) {
+                    return $requested === 'time_out' ? 'too_soon' : 'already_in';
+                }
+
+                // Time out. Leaving before the end of the schedule counts as undertime (unless already late).
+                $status = $row->attendance_status;
+                $undertimeMinutes = 0;
+                if ($template !== null) {
+                    $from = Carbon::parse($template->schedule_from);
+                    $to = Carbon::parse($template->schedule_to);
+                    // Skip night shifts that end after midnight
+                    if ($to->greaterThan($from) && $now->lessThan($to)) {
+                        $undertimeMinutes = (int) floor(abs($now->diffInMinutes($to, false)));
+                        if ($status === 'present') {
+                            $status = 'undertime';
+                        }
+                    }
+                }
+
+                $row->update([
+                    'time_out' => $now->format('H:i:s'),
+                    'time_out_method' => $method,
+                    'attendance_status' => $status,
+                    'undertime_minutes' => $undertimeMinutes,
+                ]);
+
+                return 'time_out';
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // Two scans arrived at the same moment and the other one saved the time-in first
+            // (the database allows one attendance row per employee per day). Show that row.
             $row = Attendance::where('employee_id', $employee->id)
                 ->whereDate('date', $today)
                 ->orderByDesc('id')
-                ->lockForUpdate()
                 ->first();
 
-            // No attendance yet today
-            if ($row === null) {
-                // Check-Out pressed, but nobody checked in
-                if ($requested === 'time_out') {
-                    return 'no_check_in';
-                }
-
-                $late = $template !== null
-                    && $now->greaterThan(Carbon::parse($template->schedule_from)->addMinutes($graceMinutes));
-
-                // Minutes late, counted from the start of the schedule (feeds the late deduction)
-                $lateMinutes = $late
-                    ? max(0, (int) floor(abs(Carbon::parse($template->schedule_from)->diffInMinutes($now, false))))
-                    : 0;
-
-                $row = Attendance::create([
-                    'employee_id' => $employee->id,
-                    'date' => $today,
-                    'time_in' => $now->format('H:i:s'),
-                    'time_in_method' => $method,
-                    'attendance_status' => $late ? 'late' : 'present',
-                    'late_minutes' => $lateMinutes,
-                ]);
-
-                return 'time_in';
-            }
-
-            // Check-In pressed, but there is already a record today
-            if ($requested === 'time_in') {
-                return $row->time_out !== null ? 'already_done' : 'already_in';
-            }
-
-            // Already timed out today: nothing more to record
-            if ($row->time_out !== null) {
-                return 'already_done';
-            }
-
-            // Scanned again too soon after the time in: ignore it
-            $timeIn = Carbon::parse($today . ' ' . $row->time_in);
-            if ($timeIn->diffInMinutes($now, false) < $waitMinutes) {
-                return $requested === 'time_out' ? 'too_soon' : 'already_in';
-            }
-
-            // Time out. Leaving before the end of the schedule counts as undertime (unless already late).
-            $status = $row->attendance_status;
-            $undertimeMinutes = 0;
-            if ($template !== null) {
-                $from = Carbon::parse($template->schedule_from);
-                $to = Carbon::parse($template->schedule_to);
-                // Skip night shifts that end after midnight
-                if ($to->greaterThan($from) && $now->lessThan($to)) {
-                    $undertimeMinutes = (int) floor(abs($now->diffInMinutes($to, false)));
-                    if ($status === 'present') {
-                        $status = 'undertime';
-                    }
-                }
-            }
-
-            $row->update([
-                'time_out' => $now->format('H:i:s'),
-                'time_out_method' => $method,
-                'attendance_status' => $status,
-                'undertime_minutes' => $undertimeMinutes,
-            ]);
-
-            return 'time_out';
-        });
+            $action = 'already_in';
+        }
 
         $label = fn (?string $time) => $time !== null ? Carbon::parse($time)->format('h:i A') : null;
 

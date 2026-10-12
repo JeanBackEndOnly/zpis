@@ -4,6 +4,7 @@ import { tokenStorage } from '../../lib/token';
 import { authService } from '../../services/authService';
 import type { User } from '../../types/user';
 import { AuthContext } from './authContext';
+import { useIdleLogout } from './useIdleLogout';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -42,6 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStorage.clear();
     setUser(null);
   }, []);
+
+  // Sign out automatically when nobody has touched the computer for a while
+  useIdleLogout(user !== null, () => void logout());
 
   // Reload the signed-in user (e.g. after the profile name or email changed)
   const refresh = useCallback(async () => {

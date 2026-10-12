@@ -160,6 +160,8 @@ class AnnouncementController extends Controller
                         ->get()
                         ->each(function ($file) {
                             if ($file->announcement_file) {
+                                // Private disk; the public disk is only checked for files uploaded by older versions
+                                Storage::disk('local')->delete($file->announcement_file);
                                 Storage::disk('public')->delete($file->announcement_file);
                             }
                             $file->delete();
@@ -216,7 +218,7 @@ class AnnouncementController extends Controller
         foreach ($request->file('announcement_files') as $file) {
             $announcement->announcement_files()->create([
                 'file_name'         => $file->getClientOriginalName(),
-                'announcement_file' => $file->store('announcements', 'public'),
+                'announcement_file' => $file->store('announcements', 'local'),
             ]);
         }
     }

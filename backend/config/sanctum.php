@@ -50,7 +50,9 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Login tokens stop working after this many minutes (default 480 = 8 hours).
+    // Set SANCTUM_TOKEN_EXPIRATION_MINUTES in .env to change it. Never use null (= tokens never expire).
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 480),
 
     /*
     |--------------------------------------------------------------------------
