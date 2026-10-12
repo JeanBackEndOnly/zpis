@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
 import Button from '../Button/Button';
+import NotificationBell from '../notifications/NotificationBell';
 
 // Simple top-bar layout for pages every logged-in employee can open
 export default function PortalLayout({ children }: { children: ReactNode }) {
@@ -25,6 +26,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
             <span className="font-semibold">HR Portal</span>
           </Link>
           <div className="flex min-w-0 items-center gap-3">
+            <NotificationBell />
             <span className="hidden truncate text-sm text-gray-600 sm:block">{user?.email}</span>
             <Button variant="secondary" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />

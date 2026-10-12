@@ -4,6 +4,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
 import Button from '../Button/Button';
 import Brand from '../layout/Brand';
+import NotificationBell from '../notifications/NotificationBell';
 import SidebarNav from './SidebarNav';
 
 export default function AdminLayout() {
@@ -66,6 +67,7 @@ export default function AdminLayout() {
             <Menu className="h-5 w-5" />
           </button>
           <div className="flex items-center gap-3">
+            <NotificationBell />
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-xs font-semibold text-red-700">
               {initials}
             </div>

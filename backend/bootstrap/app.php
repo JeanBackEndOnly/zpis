@@ -17,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function () {
             // Announcement attachments (signed links, no login header needed). See routes/announcement_files.php
             Route::middleware('api')->prefix('api')->group(base_path('routes/announcement_files.php'));
+
+            // Notifications for every signed-in role. See routes/notifications.php
+            Route::middleware('api')->prefix('api')->group(base_path('routes/notifications.php'));
         },
     )
     ->booting(function () {
@@ -35,6 +38,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // Attendance kiosk (public): 30 scans per minute per IP, matching is CPU heavy
         RateLimiter::for('attendance', function (Request $request) {
             return Limit::perMinute(30)->by($request->ip());
+        });
+
+        // Notification bell (polls the unread count): 120 requests per minute per user
+        RateLimiter::for('notifications', function (Request $request) {
+            return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
 
         // Admin routes: 120 requests per minute per user

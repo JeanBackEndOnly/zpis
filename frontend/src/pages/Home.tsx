@@ -2,6 +2,7 @@ import { CalendarDays, Clock, LayoutDashboard, LogOut, ShieldCheck } from 'lucid
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Button from '../components/Button/Button';
+import NotificationBell from '../components/notifications/NotificationBell';
 import { useAuth } from '../features/auth/useAuth';
 import { homePathForRole } from '../lib/homePath';
 import type { UserRole } from '../types/user';
@@ -45,6 +46,13 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
+      {/* Payroll has no panel, so its notification bell lives on this page */}
+      {role === 'payroll' && (
+        <div className="fixed right-4 top-4 z-20 rounded-xl border border-gray-200 bg-white shadow-sm">
+          <NotificationBell />
+        </div>
+      )}
+
       <main className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="h-1.5 bg-red-600" />
