@@ -42,6 +42,7 @@ import HrAccountSettings from './pages/hr/AccountSettings';
 import HrAccounts from './pages/hr/Accounts';
 import HrAnnouncements from './pages/hr/Announcements';
 import HrAttendance from './pages/hr/Attendance';
+import HrBiometricVerify from './pages/hr/BiometricVerify';
 import HrDashboard from './pages/hr/Dashboard';
 import HrDepartments from './pages/hr/Departments';
 import HrEmployeeFiles from './pages/hr/EmployeeFiles';
@@ -75,11 +76,13 @@ import EmployeeDashboard from './pages/employee/Dashboard';
 import EmployeeMyLeave from './pages/employee/MyLeave';
 import EmployeeMyOvertime from './pages/employee/MyOvertime';
 import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
+import EmployeeMySchedule from './pages/employee/MySchedule';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
   'accounts',
   'employees',
+  'biometric-verify',
   'my-201-file',
   'personnel-201-files',
   'departments',
@@ -113,7 +116,7 @@ const headBuiltPaths = new Set([
 ]);
 
 // Employee pages that are built. Every other Employee page in employeePages is still "coming soon".
-const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-201-file', 'account-settings']);
+const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-schedule', 'my-201-file', 'account-settings']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -178,6 +181,7 @@ export default function App() {
                 <Route path="accounts" element={<HrAccounts />} />
                 <Route path="employees" element={<HrEmployeeProfiles />} />
                 <Route path="employees/:id" element={<HrEmployeeProfile />} />
+                <Route path="biometric-verify" element={<HrBiometricVerify />} />
                 <Route path="my-201-file" element={<HrMyPersonnelFile />} />
                 <Route path="personnel-201-files" element={<HrPersonnel201Files />} />
                 <Route path="personnel-201-files/:id" element={<HrEmployeeFiles />} />
@@ -251,6 +255,9 @@ export default function App() {
 
                 {/* Overtime */}
                 <Route path="my-overtime" element={<EmployeeMyOvertime />} />
+
+                {/* View Schedule */}
+                <Route path="my-schedule" element={<EmployeeMySchedule />} />
 
                 {/* Manage 201 Files */}
                 <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />

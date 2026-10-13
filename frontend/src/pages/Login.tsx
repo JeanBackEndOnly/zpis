@@ -1,5 +1,4 @@
-import { ArrowRight, Fingerprint } from 'lucide-react';
-import { Link, Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import LoginForm from '../features/auth/LoginForm';
 import { useAuth } from '../features/auth/useAuth';
 import { homePathForRole } from '../lib/homePath';
@@ -12,15 +11,6 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Link
-        to="/attendance"
-        className="flex shrink-0 items-center justify-center gap-2 bg-gray-900 px-4 py-2.5 text-center text-sm font-medium text-white transition hover:bg-gray-800"
-      >
-        <Fingerprint className="h-4 w-4 shrink-0" />
-        <span>Official Attendance &mdash; Check-In / Check-Out</span>
-        <ArrowRight className="h-4 w-4 shrink-0" />
-      </Link>
-
       <div className="grid flex-1 lg:grid-cols-2">
         <div className="relative hidden flex-col items-center justify-center overflow-hidden bg-red-700 p-12 text-center text-white lg:flex">
           <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/10" />

@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   Fingerprint,
   Info,
@@ -10,7 +9,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import Button from '../components/Button/Button';
 import FaceScanner from '../components/biometrics/FaceScanner';
 import FingerprintScanner from '../components/biometrics/FingerprintScanner';
@@ -158,7 +156,11 @@ const modeButtons: {
   },
 ];
 
-/** Public attendance kiosk: pick Check-In or Check-Out, then scan a fingerprint or a face. */
+/**
+ * Public attendance kiosk: pick Check-In or Check-Out, then scan a fingerprint or a face.
+ * It is a single-purpose screen on purpose: there is no link to the sign-in page, so someone
+ * standing at the kiosk cannot wander into the HR portal. Open it directly at /attendance.
+ */
 export default function AttendanceKiosk() {
   const now = useClock();
   const [mode, setMode] = useState<AttendanceRequest | null>(null);
@@ -240,14 +242,6 @@ export default function AttendanceKiosk() {
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8">
       <div className="mx-auto w-full max-w-xl">
-        <Link
-          to="/login"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-red-600"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to sign in
-        </Link>
-
         <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="flex items-center gap-4 p-6 pb-4">
             <img src="/logo.jpg" alt="" className="h-16 w-16 shrink-0 object-contain" />

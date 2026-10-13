@@ -4,10 +4,12 @@ namespace App\Providers;
 
 use App\Models\Announcement;
 use App\Models\Department;
+use App\Models\EmployeeInformation;
 use App\Models\Position;
 use App\Models\UnitSection;
 use App\Models\User;
 use App\Observers\AuditObserver;
+use App\Observers\EmployeeInformationObserver;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -25,5 +27,8 @@ class AppServiceProvider extends ServiceProvider
         UnitSection::observe(AuditObserver::class);
         Position::observe(AuditObserver::class);
         Announcement::observe(AuditObserver::class);
+
+        // Leave credits: every new employee record gets its yearly credits automatically
+        EmployeeInformation::observe(EmployeeInformationObserver::class);
     }
 }

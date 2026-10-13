@@ -11,12 +11,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Account Settings for the signed-in user (every role): profile + change password.
+ * Account Settings for the signed-in user (every role): profile + change password,
+ * plus their own leave credits (read only, so every employee knows their balance).
  */
 class AccountController extends Controller
 {
     // Fields only an admin may change on their own profile. Everyone else edits the contact number only.
     private const ADMIN_EDITABLE = ['first_name', 'middle_name', 'last_name', 'suffix', 'email'];
+
+    // Leave types that have credits (shown in this order)
+    private const CREDIT_TYPES = ['vacation', 'sick', 'special', 'others'];
 
     public function show(Request $request): JsonResponse
     {
@@ -92,8 +96,26 @@ class AccountController extends Controller
             'employee_information.department',
             'employee_information.unit_section',
             'employee_information.position',
+            'employee_information.leaveCredits',
         ]);
         $info = $user->employee_information;
+
+        // Own leave credits, read only (HR / admin edit them in the employee profile).
+        // total = everything earned so far (used + remaining); credits add up every year.
+        $credits = $info ? $info->leaveCredits->keyBy('leave_type') : collect();
+
+        $leaveCredits = collect(self::CREDIT_TYPES)->map(function (string $type) use ($credits) {
+            $credit = $credits->get($type);
+            $used = (float) ($credit?->used ?? 0);
+            $remaining = (float) ($credit?->remaining ?? 0);
+
+            return [
+                'leave_type' => $type,
+                'used'       => $used,
+                'remaining'  => $remaining,
+                'total'      => $used + $remaining,
+            ];
+        })->values()->all();
 
         return [
             'id'          => $user->id,
@@ -110,6 +132,7 @@ class AccountController extends Controller
             'department'    => $info?->department?->department_name,
             'unit_section'  => $info?->unit_section?->unit_section_name,
             'position'      => $info?->position?->position_title,
+            'leave_credits' => $leaveCredits,
             // Which fields this user is allowed to edit (the frontend locks the rest)
             'editable'      => $user->isAdmin()
                 ? array_merge(self::ADMIN_EDITABLE, ['contact'])

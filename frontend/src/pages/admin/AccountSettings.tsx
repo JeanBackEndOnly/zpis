@@ -1,8 +1,9 @@
-import { Briefcase, Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { Briefcase, CalendarDays, Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import Badge from '../../components/Badge/Badge';
 import Button from '../../components/Button/Button';
 import FormField from '../../components/FormField/FormField';
+import LeaveCreditsSection from '../../components/account/LeaveCreditsSection';
 import Tabs, { type TabItem } from '../../components/Tabs/Tabs';
 import { useAuth } from '../../features/auth/useAuth';
 import { useSectionForm } from '../../hooks/useSectionForm';
@@ -15,11 +16,12 @@ import {
 } from '../../services/admin/accountEmploymentService';
 import type { AccountProfile } from '../../types/account';
 
-type TabId = 'profile' | 'employment' | 'password';
+type TabId = 'profile' | 'employment' | 'leave-credits' | 'password';
 
 const tabs: TabItem<TabId>[] = [
   { id: 'profile', label: 'Profile', icon: UserRound },
   { id: 'employment', label: 'Employment Details', shortLabel: 'Employment', icon: Briefcase },
+  { id: 'leave-credits', label: 'Leave Credits', shortLabel: 'Credits', icon: CalendarDays },
   { id: 'password', label: 'Change Password', shortLabel: 'Password', icon: KeyRound },
 ];
 
@@ -51,6 +53,7 @@ export default function AccountSettings() {
 
           {profile && tab === 'profile' && <ProfileSection profile={profile} onSaved={setProfile} />}
           {profile && tab === 'employment' && <EmploymentSection />}
+          {profile && tab === 'leave-credits' && <LeaveCreditsSection credits={profile.leave_credits} />}
           {profile && tab === 'password' && <PasswordSection />}
         </div>
       </div>

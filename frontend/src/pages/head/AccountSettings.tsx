@@ -1,8 +1,9 @@
-import { Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { CalendarDays, Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import Badge from '../../components/Badge/Badge';
 import Button from '../../components/Button/Button';
 import FormField from '../../components/FormField/FormField';
+import LeaveCreditsSection from '../../components/account/LeaveCreditsSection';
 import Tabs, { type TabItem } from '../../components/Tabs/Tabs';
 import { useAuth } from '../../features/auth/useAuth';
 import { useSectionForm } from '../../hooks/useSectionForm';
@@ -11,10 +12,11 @@ import { getErrorMessage } from '../../lib/getErrorMessage';
 import { accountService } from '../../services/accountService';
 import type { AccountProfile } from '../../types/account';
 
-type TabId = 'profile' | 'password';
+type TabId = 'profile' | 'leave-credits' | 'password';
 
 const tabs: TabItem<TabId>[] = [
   { id: 'profile', label: 'Profile', icon: UserRound },
+  { id: 'leave-credits', label: 'Leave Credits', shortLabel: 'Credits', icon: CalendarDays },
   { id: 'password', label: 'Change Password', shortLabel: 'Password', icon: KeyRound },
 ];
 
@@ -45,6 +47,7 @@ export default function HeadAccountSettings() {
           {!error && !profile && <p className="text-sm text-gray-500">Loading...</p>}
 
           {profile && tab === 'profile' && <ProfileSection profile={profile} onSaved={setProfile} />}
+          {profile && tab === 'leave-credits' && <LeaveCreditsSection credits={profile.leave_credits} />}
           {profile && tab === 'password' && <PasswordSection />}
         </div>
       </div>

@@ -15,8 +15,8 @@ export const leaveStatusLabels: Record<LeaveStatus, string> = {
   cancelled: 'Cancelled',
 };
 
-// Vacation, sick and special leave are deducted from leave credits, "others" is not
-export const leaveUsesCredits = (type: LeaveType) => type !== 'others_leave';
+// Every leave type (vacation, sick, special and others) is deducted from its own leave credits
+export const leaveUsesCredits = (_type: LeaveType) => true;
 
 // "Others: Maternity" or "Vacation Leave"
 export function leaveTypeText(leave: Pick<LeaveRequest, 'leave_type' | 'others_specify'>) {

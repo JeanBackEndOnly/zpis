@@ -46,11 +46,12 @@ class LeaveDetail extends Model
     ];
 
     // leave_details.leave_type => leave_credits.leave_type
-    // "others" leave does not use leave credits
+    // Every leave type, including "others" leave, is deducted from its own leave credits
     public const CREDIT_TYPES = [
         self::TYPE_VACATION => 'vacation',
         self::TYPE_SICK     => 'sick',
         self::TYPE_SPECIAL  => 'special',
+        self::TYPE_OTHERS   => 'others',
     ];
 
     protected $table = 'leave_details';

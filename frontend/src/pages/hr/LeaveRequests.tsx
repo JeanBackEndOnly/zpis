@@ -13,7 +13,14 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
 import { formatDate } from '../../lib/dateRange';
 import { getErrorMessage } from '../../lib/getErrorMessage';
-import { fullName, initials, leaveTypeLabels, leaveTypeText, summarizeDates } from '../../lib/leave';
+import {
+  fullName,
+  initials,
+  leaveTypeLabels,
+  leaveTypeText,
+  leaveUsesCredits,
+  summarizeDates,
+} from '../../lib/leave';
 import { departmentService } from '../../services/admin/departmentService';
 import { hrLeaveDetailService } from '../../services/hr/leaveDetailService';
 import type { Department } from '../../types/admin/organization';
@@ -147,7 +154,7 @@ export default function LeaveRequests() {
   const actionLeave = action?.leave ?? null;
   const needsRemark = action !== null && action.type !== 'approve';
   const confirmingCancellation = actionLeave?.leave_status === 'cancellation_requested';
-  const usesCredits = actionLeave ? actionLeave.leave_type !== 'others_leave' : false;
+  const usesCredits = actionLeave ? leaveUsesCredits(actionLeave.leave_type) : false;
 
   const actionTitle =
     action?.type === 'approve'
