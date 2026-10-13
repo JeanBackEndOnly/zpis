@@ -28,6 +28,16 @@ const helpText: Record<ReaderStatus, string> = {
   capturing: 'Place your finger on the sensor, then lift it. The red light should be on.',
 };
 
+// Kiosk wording: short and calm, one line for the person and one for the details
+const kioskText: Record<ReaderStatus, { title: string; sub?: string }> = {
+  loading: { title: 'Connecting to the fingerprint reader...' },
+  'sdk-error': { title: 'Fingerprint reader unavailable', sub: 'Please contact IT support.' },
+  'no-agent': { title: 'Fingerprint software is not running', sub: 'Please contact IT support.' },
+  'no-device': { title: 'Fingerprint reader not detected', sub: 'Check the USB connection, then press Retry.' },
+  ready: { title: 'Reader ready', sub: 'Press Start scanning.' },
+  capturing: { title: 'Place your finger on the reader', sub: 'Hold it steady, then lift.' },
+};
+
 export default function FingerprintScanner({
   required,
   onSubmit,
@@ -60,6 +70,64 @@ export default function FingerprintScanner({
     }
   }, [captures, required, onCapture]);
 
+  const done = captures.length >= required;
+  const last = captures[captures.length - 1];
+  const canStart = status === 'ready';
+  const canRetry = status === 'sdk-error' || status === 'no-agent' || status === 'no-device';
+
+  /* ------------------------------------------------------------ Kiosk view */
+  // A clean, single-purpose view: one big scan circle and one short status line.
+  if (onCapture) {
+    const failed = canRetry;
+    const text = done ? { title: 'Verifying...', sub: 'Please wait.' } : kioskText[status];
+
+    const ring = done
+      ? 'border-green-300 bg-green-50'
+      : failed
+        ? 'border-red-200 bg-red-50'
+        : status === 'capturing'
+          ? 'border-red-500 bg-white'
+          : 'border-gray-200 bg-white';
+
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-5 text-center">
+        <div className="relative flex aspect-square h-[clamp(7rem,32vh,16rem)] items-center justify-center">
+          {status === 'capturing' && !done && (
+            <span className="absolute inset-0 animate-ping rounded-full bg-red-500/15" aria-hidden="true" />
+          )}
+          <div
+            className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border-4 transition-colors ${ring}`}
+          >
+            {last ? (
+              <img src={last.image} alt="Fingerprint scan" className="h-full w-full object-contain" />
+            ) : (
+              <Fingerprint
+                className={`h-1/2 w-1/2 ${failed ? 'text-red-300' : status === 'capturing' ? 'text-red-600' : 'text-gray-300'}`}
+              />
+            )}
+          </div>
+        </div>
+
+        <div role="status" aria-live="polite" className="max-w-sm">
+          <p className={`text-lg font-semibold ${failed ? 'text-red-700' : 'text-gray-900'}`}>{text.title}</p>
+          {text.sub && <p className="mt-1 text-sm text-gray-500">{text.sub}</p>}
+        </div>
+
+        {(canRetry || (status === 'ready' && !done)) && (
+          <div className="flex gap-2">
+            {canRetry && (
+              <Button variant="secondary" onClick={retry}>
+                Retry
+              </Button>
+            )}
+            {status === 'ready' && !done && <Button onClick={() => void start()}>Start scanning</Button>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ------------------------------------------------- Admin / enrollment view */
   const agentState: StepState =
     status === 'loading' ? 'loading' : status === 'sdk-error' || status === 'no-agent' ? 'fail' : 'done';
   const deviceState: StepState = agentState !== 'done' ? 'pending' : devices.length > 0 ? 'done' : 'fail';
@@ -83,11 +151,6 @@ export default function FingerprintScanner({
       detail: required > 1 ? 'Use the same finger every time. Lift it between scans.' : 'Place a finger on the sensor.',
     },
   ];
-
-  const done = captures.length >= required;
-  const last = captures[captures.length - 1];
-  const canStart = status === 'ready';
-  const canRetry = status === 'sdk-error' || status === 'no-agent' || status === 'no-device';
 
   return (
     <div>
@@ -117,23 +180,14 @@ export default function FingerprintScanner({
 
       {done ? (
         <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-          {onCapture
-            ? 'Fingerprint scanned. Checking...'
-            : onSubmit
-              ? 'All scans captured.'
-              : 'Your fingerprint reader is working.'}
+          {onSubmit ? 'All scans captured.' : 'Your fingerprint reader is working.'}
         </p>
       ) : (
         <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">{helpText[status]}</p>
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {onCapture ? (
-          // Kiosk: scanning starts by itself, so there is nothing to press unless the reader needs a nudge
-          status === 'ready' && !done && (
-            <Button onClick={() => void start()}>Start scanning</Button>
-          )
-        ) : status === 'capturing' && !done ? (
+        {status === 'capturing' && !done ? (
           <Button variant="secondary" onClick={() => void stop()}>
             Stop
           </Button>
