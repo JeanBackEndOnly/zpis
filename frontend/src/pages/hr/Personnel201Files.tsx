@@ -7,7 +7,7 @@ import { useToast } from '../../hooks/useToast';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
 import { departmentService } from '../../services/admin/departmentService';
-import { personnelFileService } from '../../services/admin/personnelFileService';
+import { personnelFileService } from '../../services/hr/personnelFileService';
 import type { PersonnelEmployee } from '../../types/admin/personnel';
 import type { Department } from '../../types/admin/organization';
 import type { PaginatedResponse } from '../../types/api';

@@ -21,8 +21,9 @@ use Illuminate\Support\Facades\Storage;
 /**
  * HR: employee 201 documents.
  * Upload, view, replace and remove with a reason (the file is archived, never erased).
- * HR works on Employee, Head and Payroll 201 files and on their own.
- * Protected documents (TOR, NBI, medical) can only be removed by an admin.
+ * HR works on Employee, Head and Payroll 201 files and on their own, never on the admin's.
+ * HR may remove any document, contracts and government IDs included. Only the permanent
+ * purge stays with the admin.
  * Every change is written to the audit log.
  */
 class Personnel201FilesController extends Controller
@@ -324,21 +325,12 @@ class Personnel201FilesController extends Controller
     /**
      * DELETE /hr/personnel-201-files/{personnel_file}   body: { "reason": "..." }
      * Removes (archives) the document: the row is soft deleted with who removed it and why,
-     * and the file stays on the server. Protected documents need an admin.
+     * and the file stays on the server. HR can remove any document of the employees HR manages.
      */
     public function destroy(Request $request, Personnel201File $personnel_file): JsonResponse
     {
         try {
             // Can this HR user reach this employee's 201 file at all?
-            $this->authorize('update', $personnel_file);
-
-            if ($personnel_file->is_protected && ! $request->user()->isAdmin()) {
-                return response()->json([
-                    'status'  => 0,
-                    'message' => 'Protected documents (contracts, TOR, NBI, medical) can only be removed by an admin.',
-                ], 403);
-            }
-
             $this->authorize('delete', $personnel_file);
 
             $data = $request->validate([

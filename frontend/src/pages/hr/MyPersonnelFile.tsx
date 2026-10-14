@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { getErrorMessage } from '../../lib/getErrorMessage';
-import { personnelFileService } from '../../services/admin/personnelFileService';
+import { personnelFileService } from '../../services/hr/personnelFileService';
 
 // Opens the signed-in HR user's own 201 file (same page HR uses for any employee)
 export default function HrMyPersonnelFile() {

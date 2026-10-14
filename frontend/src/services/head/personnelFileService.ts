@@ -14,7 +14,9 @@ export interface HeadPersonnelFileUpload {
   file: File;
 }
 
-// Head: the signed-in Head's OWN 201 file (view, download and add; HR / Admin keep edit, replace and remove)
+// Head: the signed-in Head's OWN 201 file.
+// Add any document; edit / replace / remove only certification, training certificates,
+// academic TOR / diploma and medical certificate. Contracts and government IDs need HR.
 export const personnelFileService = {
   // Own employee record + current documents (each with its version history)
   mine: async () => (await api.get<ApiResponse<HeadPersonnelFiles>>('/head/personnel-201-file')).data,
@@ -32,6 +34,25 @@ export const personnelFileService = {
       })
     ).data;
   },
+
+  // POST /head/personnel-201-file/{id}: file is optional (without it only the details change).
+  // With a file, the old file is kept as version history.
+  replace: async (id: number, payload: { file_type: PersonnelFileType; file_name: string; file: File | null }) => {
+    const form = new FormData();
+    form.append('file_type', payload.file_type);
+    form.append('file_name', payload.file_name.trim());
+    if (payload.file) form.append('file', payload.file);
+
+    return (
+      await api.post<ApiResponse<PersonnelFile>>(`/head/personnel-201-file/${id}`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+    ).data;
+  },
+
+  // Remove (archive) with a required reason
+  remove: async (id: number, reason: string) =>
+    (await api.delete<ApiResponse<null>>(`/head/personnel-201-file/${id}`, { data: { reason } })).data,
 
   // Works for current documents and older versions of your own documents
   download: async (id: number) =>

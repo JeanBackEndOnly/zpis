@@ -13,11 +13,20 @@ export const personnelFileTypeLabels: Record<PersonnelFileType, string> = {
 
 export const personnelFileTypes = Object.keys(personnelFileTypeLabels) as PersonnelFileType[];
 
-// Protected documents: only an admin can remove them (must match Personnel201File::PROTECTED_TYPES)
+// Protected documents, flagged with a lock icon (must match Personnel201File::PROTECTED_TYPES)
 export const protectedFileTypes: PersonnelFileType[] = [
   'employment_contract',
   'academic_credentials',
   'prescreening_requirements',
+  'medical_certificate',
+];
+
+// The only types a Head / Employee may replace, edit or remove in their OWN 201 file
+// (must match Personnel201File::OWN_EDITABLE_TYPES). Contracts and government IDs / NBI need HR.
+export const ownEditableFileTypes: PersonnelFileType[] = [
+  'certification',
+  'training_certificates',
+  'academic_credentials',
   'medical_certificate',
 ];
 

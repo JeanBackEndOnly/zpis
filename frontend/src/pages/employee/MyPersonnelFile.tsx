@@ -1,23 +1,16 @@
-import { Download, Eye, FolderOpen, Info, Lock, Save } from 'lucide-react';
+import { Info, Save } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import Badge from '../../components/Badge/Badge';
 import Button from '../../components/Button/Button';
 import FormField from '../../components/FormField/FormField';
-import Modal from '../../components/Modal/Modal';
+import OwnDocuments from '../../components/personnel/OwnDocuments';
 import { useToast } from '../../hooks/useToast';
 import { formatDate } from '../../lib/dateRange';
-import { downloadBlob } from '../../lib/downloadFile';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
-import { canPreview, personnelFileTypeLabels } from '../../lib/personnel';
 import { personnelFileService } from '../../services/employee/personnelFileService';
 import type { PersonnelFile } from '../../types/admin/personnel';
 import type { ValidationErrors } from '../../types/api';
 import type { EmployeeOwnRecord, EmployeePersonnelPayload } from '../../types/employee/personnel';
-
-const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png'];
-
-const iconButton = 'rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50';
 
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -39,18 +32,6 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-function ProtectedBadge() {
-  return (
-    <span
-      title="Contracts, TOR, NBI and medical documents are protected."
-      className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20"
-    >
-      <Lock className="h-3 w-3" />
-      Protected
-    </span>
-  );
-}
-
 const toForm = (e: EmployeeOwnRecord): EmployeePersonnelPayload => ({
   contact: e.contact ?? '',
   houseBlock: e.houseBlock ?? '',
@@ -66,94 +47,6 @@ const toForm = (e: EmployeeOwnRecord): EmployeePersonnelPayload => ({
 });
 
 /* ------------------------------------------------------------------ */
-/* Document viewer (read only)                                         */
-/* ------------------------------------------------------------------ */
-
-function FileViewer({
-  file,
-  onDownload,
-  onClose,
-}: {
-  file: PersonnelFile;
-  onDownload: () => void;
-  onClose: () => void;
-}) {
-  const [url, setUrl] = useState('');
-  const [loading, setLoading] = useState(canPreview(file.extension));
-  const [error, setError] = useState('');
-
-  // Load the file for the inline preview (PDF and images only)
-  useEffect(() => {
-    if (!canPreview(file.extension)) return;
-
-    let objectUrl = '';
-    let cancelled = false;
-
-    personnelFileService
-      .download(file.id)
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(getErrorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [file.id, file.extension]);
-
-  return (
-    <div>
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
-          <Item label="File name">{file.file_name}</Item>
-        </div>
-        <Item label="Document type">
-          <span className="flex flex-wrap items-center gap-2">
-            <Badge>{personnelFileTypeLabels[file.file_type]}</Badge>
-            {file.is_protected && <ProtectedBadge />}
-          </span>
-        </Item>
-        <Item label="Format">{file.extension.toUpperCase()}</Item>
-        <Item label="Added">{formatDate(file.created_at)}</Item>
-        <Item label="Uploaded by">{file.uploader?.full_name ?? ''}</Item>
-      </dl>
-
-      <div className="mt-5 overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
-        {!canPreview(file.extension) ? (
-          <p className="px-4 py-10 text-center text-sm text-gray-500">
-            A preview is not available for {file.extension.toUpperCase()} files. Download the file to open it.
-          </p>
-        ) : loading ? (
-          <p className="px-4 py-10 text-center text-sm text-gray-400">Loading preview...</p>
-        ) : error ? (
-          <p className="px-4 py-10 text-center text-sm text-red-600">{error}</p>
-        ) : IMAGE_EXTENSIONS.includes(file.extension) ? (
-          <img src={url} alt={file.file_name} className="mx-auto max-h-[60vh] w-auto max-w-full object-contain" />
-        ) : (
-          <iframe src={url} title={file.file_name} className="h-[60vh] w-full bg-white" />
-        )}
-      </div>
-
-      <div className="mt-6 flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" onClick={onClose}>Close</Button>
-        <Button onClick={onDownload}>
-          <Download className="h-4 w-4" />
-          Download
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -162,7 +55,9 @@ function FileViewer({
  * Role-Permission Matrix (Employee): Own, limited fields.
  * - Editable: contact number, address, emergency contact.
  * - Everything else (name, employment details, government IDs, salary) is HR-only.
- * - Documents HR keeps in the 201 file can be viewed and downloaded, not changed.
+ * - Documents: add any, view / download, and edit / replace / remove only certification, training
+ *   certificates, academic TOR / diploma and medical certificate. Contracts and government IDs
+ *   are locked until HR changes them.
  */
 export default function EmployeeMyPersonnelFile() {
   const toast = useToast();
@@ -176,9 +71,6 @@ export default function EmployeeMyPersonnelFile() {
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const [viewing, setViewing] = useState<PersonnelFile | null>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -225,17 +117,6 @@ export default function EmployeeMyPersonnelFile() {
       else setFormError(getErrorMessage(err));
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function download(file: PersonnelFile) {
-    setBusyId(file.id);
-    try {
-      downloadBlob(await personnelFileService.download(file.id), `${file.file_name}.${file.extension}`);
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setBusyId(null);
     }
   }
 
@@ -387,76 +268,18 @@ export default function EmployeeMyPersonnelFile() {
         </div>
       </form>
 
-      {/* Documents (read only) */}
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="border-b border-gray-100 p-5">
-          <h3 className="text-base font-semibold text-gray-900">My documents</h3>
-          <p className="mt-0.5 text-sm text-gray-500">
-            Documents HR keeps in your 201 file. You can view and download them. HR adds, replaces and removes documents.
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs font-medium text-gray-500">
-              <tr>
-                <th className="px-4 py-3">File name</th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Format</th>
-                <th className="px-4 py-3">Added</th>
-                <th className="w-28 px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {files.length ? (
-                files.map((file) => (
-                  <tr key={file.id} className="border-t border-gray-100 transition hover:bg-gray-50">
-                    <td className="max-w-xs px-4 py-3 font-medium [overflow-wrap:anywhere]">{file.file_name}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge>{personnelFileTypeLabels[file.file_type]}</Badge>
-                        {file.is_protected && <ProtectedBadge />}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 uppercase text-gray-600">{file.extension}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-gray-600">{formatDate(file.created_at)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        <button type="button" title="View" aria-label="View" onClick={() => setViewing(file)} className={iconButton}>
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Download"
-                          aria-label="Download"
-                          disabled={busyId === file.id}
-                          onClick={() => download(file)}
-                          className={iconButton}
-                        >
-                          <Download className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-gray-400">
-                    <FolderOpen className="mx-auto mb-2 h-6 w-6" />
-                    There are no documents in your 201 file yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Modal open={viewing !== null} title="201 file document" size="lg" onClose={() => setViewing(null)}>
-        {viewing && (
-          <FileViewer file={viewing} onClose={() => setViewing(null)} onDownload={() => download(viewing)} />
-        )}
-      </Modal>
+      {/* Documents: add any, edit / replace / remove only the allowed types */}
+      <OwnDocuments
+        service={personnelFileService}
+        files={files}
+        onChanged={load}
+        heading={
+          <div>
+            <h3 className="text-base font-semibold text-gray-900">My documents</h3>
+            <p className="mt-0.5 text-sm text-gray-500">The documents in your 201 file.</p>
+          </div>
+        }
+      />
     </div>
   );
 }

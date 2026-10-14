@@ -10,7 +10,7 @@ import { downloadBlob } from '../../lib/downloadFile';
 import { getErrorMessage, getValidationErrors } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
 import { canPreview, personnelFileTypeLabels, personnelFileTypes } from '../../lib/personnel';
-import { personnelFileService } from '../../services/admin/personnelFileService';
+import { personnelFileService } from '../../services/hr/personnelFileService';
 import type { PersonnelEmployee, PersonnelFile, PersonnelFileType } from '../../types/admin/personnel';
 import type { ValidationErrors } from '../../types/api';
 
@@ -245,11 +245,9 @@ function FileViewer({
         <Item label="Format">{file.extension.toUpperCase()}</Item>
         <Item label="Added">{formatDate(file.created_at)}</Item>
         <Item label="Last updated">{formatDate(file.updated_at)}</Item>
-        {file.is_protected && (
-          <Item label="Protection">
-            <Badge>Protected (only an admin can remove it)</Badge>
-          </Item>
-        )}
+        <Item label="Employee access">
+          <Badge>{file.own_editable ? 'Can replace, edit or remove' : 'Locked (view only)'}</Badge>
+        </Item>
       </dl>
 
       <div className="mt-5 overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
@@ -449,8 +447,8 @@ export default function HrEmployeeFiles() {
                   <tr key={file.id} className="border-t border-gray-100 transition hover:bg-gray-50">
                     <td className="max-w-xs px-4 py-3 font-medium [overflow-wrap:anywhere]">
                       {file.file_name}
-                      {file.is_protected && (
-                        <span title="Protected document" className="ml-2 inline-flex align-middle text-gray-400">
+                      {file.own_editable === false && (
+                        <span title="Locked: the employee cannot edit or remove this document" className="ml-2 inline-flex align-middle text-gray-400">
                           <Lock className="h-3.5 w-3.5" />
                         </span>
                       )}
@@ -490,15 +488,14 @@ export default function HrEmployeeFiles() {
                         </button>
                         <button
                           type="button"
-                          title={file.is_protected ? 'Only an admin can remove protected documents' : 'Remove'}
+                          title="Remove"
                           aria-label="Remove"
-                          disabled={file.is_protected}
                           onClick={() => {
                             setDeleteReason('');
                             setDeleteError('');
                             setDeleting(file);
                           }}
-                          className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                          className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

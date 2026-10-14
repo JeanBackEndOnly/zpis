@@ -413,8 +413,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->name('biometrics.identify.fingerprint');
 
             // Employee 201 documents: upload, view, replace, remove with reason.
-            // Protected documents (contracts, TOR, NBI, medical) need admin: checked in
-            // Personnel201FilePolicy, so HR gets a 403 when removing them.
+            // HR manages every Employee / Head / Payroll 201 file (and their own), never the
+            // admin's. Checked in Personnel201FilePolicy.
             Route::prefix('personnel-201-files')
                 ->name('personnel-201-files.')
                 ->group(function () {
@@ -501,14 +501,21 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])
                 ->name('my-schedule');
 
-            // Manage 201 Files > My 201 File: the Head's OWN documents (view, download and add).
-            // HR / Admin keep the file, so a Head cannot replace, edit or remove documents.
+            // Manage 201 Files > My 201 File: the Head's OWN documents.
+            // A Head can add any document and view / download them. Replace, edit and remove only
+            // work for certification, training certificates, TOR / diploma and medical certificate
+            // (Personnel201FilePolicy). Contracts and government IDs / NBI need HR.
             Route::get('personnel-201-file', [Personnel201FileControllerHead::class, 'show'])
                 ->name('personnel-201-file.show');
             Route::post('personnel-201-file', [Personnel201FileControllerHead::class, 'store'])
                 ->name('personnel-201-file.store');
             Route::get('personnel-201-file/{personnel_file}/download', [Personnel201FileControllerHead::class, 'download'])
                 ->whereNumber('personnel_file')->name('personnel-201-file.download');
+            // Replace keeps the old file as version history (POST because PHP does not read multipart on PUT)
+            Route::post('personnel-201-file/{personnel_file}', [Personnel201FileControllerHead::class, 'replace'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.replace');
+            Route::delete('personnel-201-file/{personnel_file}', [Personnel201FileControllerHead::class, 'destroy'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.destroy');
 
             // Manage Announcement: a Head creates and views announcements and updates / deletes
             // only their OWN (AnnouncementPolicy checks ownership). Same logic as HR, so the
@@ -537,13 +544,22 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::get('my-schedule', [EmployeeScheduleControllerHr::class, 'mine'])
                 ->name('my-schedule');
 
-            // Manage 201 Files > My 201 File: the Employee's OWN record. Only the contact number,
-            // address and emergency contact can be edited. Documents are view / download only.
+            // Manage 201 Files > My 201 File: the Employee's OWN record. The contact number,
+            // address and emergency contact can be edited. Documents: add any, view / download,
+            // and replace / edit / remove only certification, training certificates, TOR / diploma
+            // and medical certificate (Personnel201FilePolicy). Contracts and government IDs need HR.
             Route::get('personnel-201-file', [Personnel201FileControllerEmployee::class, 'show'])
                 ->name('personnel-201-file.show');
             Route::put('personnel-201-file', [Personnel201FileControllerEmployee::class, 'update'])
                 ->name('personnel-201-file.update');
+            Route::post('personnel-201-file', [Personnel201FileControllerEmployee::class, 'store'])
+                ->name('personnel-201-file.store');
             Route::get('personnel-201-file/{personnel_file}/download', [Personnel201FileControllerEmployee::class, 'download'])
                 ->whereNumber('personnel_file')->name('personnel-201-file.download');
+            // Replace keeps the old file as version history (POST because PHP does not read multipart on PUT)
+            Route::post('personnel-201-file/{personnel_file}', [Personnel201FileControllerEmployee::class, 'replace'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.replace');
+            Route::delete('personnel-201-file/{personnel_file}', [Personnel201FileControllerEmployee::class, 'destroy'])
+                ->whereNumber('personnel_file')->name('personnel-201-file.destroy');
         });
 });

@@ -2,18 +2,16 @@
 
 namespace App\Http\Controllers\Employee;
 
+use App\Http\Controllers\Concerns\ManagesOwnPersonnelFiles;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Employee\UpdateOwnPersonnelRequest;
 use App\Models\EmployeeInformation;
-use App\Models\Personnel201File;
 use App\Support\AuditTrail;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Employee: My 201 File (Role-Permission Matrix: "Manage 201 files: Own, limited fields").
@@ -21,17 +19,17 @@ use Illuminate\Support\Facades\Storage;
  * An Employee can:
  *  - view their own record (government IDs and salary are never returned: HR-only),
  *  - edit ONLY the contact number, address and emergency contact,
- *  - view and download the documents HR keeps in their 201 file (read only).
+ *  - view and download their own documents and ADD documents of any type,
+ *  - replace, edit or remove only certification, training certificates, academic TOR / diploma
+ *    and medical certificate documents. Contracts and government IDs / NBI are locked: only HR
+ *    and Admin can change or remove them.
  * Every change is written to the audit log (who, what, old value, new value, when).
  */
 class Personnel201FileController extends Controller
 {
     use AuthorizesRequests;
-
-    // Value of audit_logs.module for every 201 file action
-    private const AUDIT_MODULE = '201_files';
-
-    private const USER_COLUMNS = 'id,first_name,middle_name,last_name,suffix';
+    // store / replace / destroy / download for the documents (shared with the Head)
+    use ManagesOwnPersonnelFiles;
 
     // The employee_information columns an Employee may edit
     private const EDITABLE_EMPLOYEE_FIELDS = [
@@ -51,19 +49,12 @@ class Personnel201FileController extends Controller
                 return $this->notSetUp();
             }
 
-            $files = $employee->personnel_files()
-                ->whereNull('replaced_by_id') // current documents only (soft-deleted ones are excluded)
-                ->with('uploader:' . self::USER_COLUMNS)
-                ->orderByDesc('created_at')
-                ->orderByDesc('id')
-                ->get();
-
             return response()->json([
                 'status'  => 1,
                 'message' => 'Your 201 file was retrieved successfully.',
                 'data'    => [
                     'employee' => $this->payload($employee),
-                    'files'    => $files,
+                    'files'    => $this->ownFilesWithVersions($employee),
                 ],
             ]);
         } catch (\Throwable $e) {
@@ -125,7 +116,7 @@ class Personnel201FileController extends Controller
                 // Own record, so this is not an admin override
                 if ($new) {
                     AuditTrail::record(
-                        $request, self::AUDIT_MODULE, 'updated', $employee, $old, $new, null, false,
+                        $request, $this->ownFilesAuditModule, 'updated', $employee, $old, $new, null, false,
                     );
                 }
             });
@@ -135,33 +126,6 @@ class Personnel201FileController extends Controller
                 'message' => $new ? 'Your 201 file has been updated.' : 'No changes were made.',
                 'data'    => $this->payload($this->ownRecord($request)),
             ]);
-        } catch (\Throwable $e) {
-            return $this->serverError($e);
-        }
-    }
-
-    /**
-     * GET /employee/personnel-201-file/{personnel_file}/download
-     * Only the Employee's own documents. The route has no withTrashed(), so removed documents return 404.
-     */
-    public function download(Personnel201File $personnel_file)
-    {
-        try {
-            $this->authorize('viewOwn', $personnel_file);
-
-            if (! Storage::disk('local')->exists($personnel_file->file)) {
-                return response()->json([
-                    'status'  => 0,
-                    'message' => 'The file could not be found on the server.',
-                ], 404);
-            }
-
-            return Storage::disk('local')->response($personnel_file->file);
-        } catch (AuthorizationException $e) {
-            return response()->json([
-                'status'  => 0,
-                'message' => 'You are not authorized to perform this action.',
-            ], 403);
         } catch (\Throwable $e) {
             return $this->serverError($e);
         }

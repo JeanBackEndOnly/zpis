@@ -23,12 +23,22 @@ class Personnel201File extends Model
         'employment_contract',
     ];
 
-    // Protected documents: contracts, TOR (academic credentials), NBI (pre-screening), medical.
-    // Only an admin may remove them.
+    // Protected documents: contracts, TOR (academic credentials), NBI / government IDs (pre-screening), medical.
+    // Flagged in the 201 file (lock icon). HR and Admin can still manage them.
     public const PROTECTED_TYPES = [
         'employment_contract',
         'academic_credentials',
         'prescreening_requirements',
+        'medical_certificate',
+    ];
+
+    // The ONLY document types a Head / Employee may replace, edit or remove in their OWN 201 file.
+    // Contracts, government IDs / NBI (pre-screening), communication and license documents are
+    // locked: they can be added, but changed or removed only by HR / Admin.
+    public const OWN_EDITABLE_TYPES = [
+        'certification',
+        'training_certificates',
+        'academic_credentials',
         'medical_certificate',
     ];
 
@@ -49,7 +59,7 @@ class Personnel201File extends Model
     // The storage path stays on the server; clients download through the API
     protected $hidden = ['file'];
 
-    protected $appends = ['extension'];
+    protected $appends = ['extension', 'own_editable'];
 
     protected function casts(): array
     {
@@ -61,6 +71,17 @@ class Personnel201File extends Model
     public static function isProtectedType(?string $type): bool
     {
         return in_array($type, self::PROTECTED_TYPES, true);
+    }
+
+    public static function isOwnEditableType(?string $type): bool
+    {
+        return in_array($type, self::OWN_EDITABLE_TYPES, true);
+    }
+
+    // True when the owner (Head / Employee) may replace, edit or remove this document themselves
+    public function getOwnEditableAttribute(): bool
+    {
+        return self::isOwnEditableType($this->file_type);
     }
 
     public function getExtensionAttribute(): string

@@ -29,7 +29,8 @@ export interface PersonnelFile {
   file_name: string;
   file_type: PersonnelFileType;
   extension: string; // "pdf", "jpg", ...
-  is_protected: boolean; // contracts, TOR, NBI, medical: only an admin can remove them
+  is_protected: boolean; // contracts, TOR, NBI / government IDs, medical: flagged with a lock icon
+  own_editable?: boolean; // Head / Employee own files only: the owner may replace, edit or remove it
   replaced_by_id: number | null;
   created_at: string;
   updated_at: string;
