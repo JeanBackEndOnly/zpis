@@ -6,35 +6,40 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * the DigitalPersona WebSdk. A browser cannot read a USB fingerprint reader
  * directly, so that agent must be running on the PC.
  *
- * Why this file is built the way it is:
- * The agent lets only ONE scanning session use the reader at a time. If every
- * screen opens its own connection (and closes the old one without waiting), the
- * new screen starts scanning while the old session still holds the reader, and
- * the first scans fail until you retry. So:
- *   - one shared connection is used by every screen (it is never re-created
- *     unless the agent stops answering),
- *   - start / stop / reconnect run one after another through a queue,
- *   - starting a scan always releases the reader first and retries by itself,
- *   - a lost connection is recovered automatically before an error is shown.
- *
- * Every image the reader delivers is kept. The reader's own "quality" opinion is only
- * shown as a hint (it used to throw scans away, which made the reader look dead);
- * the matcher on the server decides whether a scan is good enough.
+ * How this file works:
+ * The agent lets only ONE scanning session use the reader at a time, and it needs a
+ * moment to really release the reader after a stop. So:
+ *   - one shared connection is used by every screen,
+ *   - start / stop / reset run one after another through a queue,
+ *   - the reader is KEPT RUNNING when a scanner screen closes and is only stopped after
+ *     a few idle seconds. The next screen (Check-In then Check-Out) reuses the running
+ *     reader instead of stopping and starting it again,
+ *   - only one start can run at a time (double clicks are ignored),
+ *   - a failed start gives up quickly and resets the connection cleanly (the old
+ *     connection is stopped and closed before a new one is made),
+ *   - the reader's quality opinion is only a hint, except that up to 2 clearly bad scans
+ *     in a row are skipped (the 3rd is always kept, so the reader never looks dead).
  */
 
 const WEBSDK_URL = 'https://unpkg.com/@digitalpersona/websdk@v1';
 const FINGERPRINT_URL = 'https://unpkg.com/@digitalpersona/fingerprint@v1';
 const DETECT_TIMEOUT_MS = 8000;
 const DETECT_ATTEMPTS = 3;
-const START_TIMEOUT_MS = 8000;
-const START_ATTEMPTS = 5;
-const STOP_TIMEOUT_MS = 2000;
+const START_TIMEOUT_MS = 6000;
+const START_ATTEMPTS = 3;
+const STOP_TIMEOUT_MS = 1500;
+// Pause after a stop, so the agent can really free the reader before it is started again
+const SETTLE_MS = 500;
+// When no scanner screen is open, the reader is released after this time
+const IDLE_STOP_MS = 4000;
 const AUTO_RECOVER_LIMIT = 3;
 // The reader reports quality just before or just after the image: pair them within this time
 const QUALITY_WINDOW_MS = 1500;
 const QUALITY_WAIT_MS = 400;
+// How many clearly bad scans in a row are skipped before one is accepted anyway
+const MAX_SKIPPED_BAD = 2;
 
-// Friendly hints for the reader's quality codes (shown, never used to reject a scan)
+// Friendly hints for the reader's quality codes
 const QUALITY_HELP: Record<string, string> = {
   noimage: 'No finger detected. Place your finger on the reader.',
   toolight: 'Finger a bit light. Press a little firmer.',
@@ -57,9 +62,24 @@ const QUALITY_HELP: Record<string, string> = {
   fakefinger: 'The reader was not sure about this finger.',
 };
 
+// Scans with these qualities are clearly unusable: a few in a row are skipped
+const BAD_QUALITY = new Set([
+  'noimage',
+  'toolight',
+  'pressuretoolight',
+  'toosmall',
+  'notenoughfeatures',
+  'lowcontrast',
+  'toofast',
+]);
+
+function qualityKey(quality: string): string {
+  return quality.replace(/[^a-z]/gi, '').toLowerCase();
+}
+
 function qualityHint(quality: string): string | null {
   if (quality.toLowerCase() === 'good') return null;
-  return QUALITY_HELP[quality.replace(/[^a-z]/gi, '').toLowerCase()] ?? null;
+  return QUALITY_HELP[qualityKey(quality)] ?? null;
 }
 
 interface DeviceEvent {
@@ -105,6 +125,7 @@ export type ReaderStatus =
   | 'no-agent' // the local DigitalPersona/HID agent is not running or not installed
   | 'no-device' // the agent is running but no reader was found
   | 'ready' // reader found, not capturing
+  | 'starting' // the reader is being started
   | 'capturing'; // waiting for a finger
 
 export interface Capture {
@@ -204,8 +225,13 @@ let currentApi: FingerprintApi | null = null;
 let acquiring = false;
 // The reader found by the last search: scanning is started on it explicitly
 let readerUid: string | undefined;
-// Every start / stop / reconnect waits for the one before it
+// Every start / stop / reset waits for the one before it
 let queue: Promise<unknown> = Promise.resolve();
+// The start that is running now (a second start joins it instead of cancelling it)
+let startInFlight: Promise<void> | null = null;
+// How many scanner screens are open, and the timer that releases the reader when none is
+let mountedCount = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task);
@@ -274,10 +300,34 @@ function resetApi() {
     api.onDeviceDisconnected = undefined;
     api.onSamplesAcquired = undefined;
     api.onQualityReported = undefined;
+    // Best effort: close the old connection if this SDK version offers a way to do it
+    try {
+      const closable = api as unknown as { disconnect?: () => void; dispose?: () => void };
+      closable.disconnect?.();
+      closable.dispose?.();
+    } catch {
+      /* ignore */
+    }
   }
   currentApi = null;
   apiPromise = null;
   acquiring = false;
+  startInFlight = null;
+}
+
+/**
+ * Clean reset: stop the reader on the OLD connection first, then drop that connection.
+ * (Dropping it without stopping could leave the agent holding the reader.)
+ */
+function hardReset(): Promise<void> {
+  return enqueue(async () => {
+    const api = currentApi;
+    if (api) {
+      await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
+    }
+    resetApi();
+    await sleep(SETTLE_MS);
+  });
 }
 
 /** Find the reader. Retries a few times: the agent can be slow to answer the first call. */
@@ -297,22 +347,27 @@ async function detectDevices(): Promise<string[] | null> {
 }
 
 /**
- * Release the reader, then start waiting for a finger. A reader that is still
- * held by an earlier session is released and the start is retried, so one press
- * of "Start scanning" (or the kiosk auto start) is enough.
+ * Start waiting for a finger.
+ *  - fresh = false: if the reader is already running (kept alive from the previous screen) just reuse it.
+ *  - fresh = true: stop it, let it settle, then start it again (used by the buttons).
+ * Only one start runs at a time: a second call joins the running one.
  */
-function startReader(): Promise<void> {
-  return enqueue(async () => {
+function startReader(fresh: boolean): Promise<void> {
+  if (startInFlight) return startInFlight;
+
+  const run = enqueue(async () => {
     const api = await getApi();
     const sdk = window.Fingerprint;
     if (!sdk) throw new SdkError('sdk missing');
 
+    if (acquiring && !fresh) return; // already running
+
     let lastError: unknown;
     for (let i = 0; i < START_ATTEMPTS; i++) {
       try {
-        // Always let go of the reader first, whoever was holding it
+        // Let go of the reader first, whoever was holding it, then give the agent time to free it
         await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
-        await sleep(i === 0 ? 150 : 300 * i);
+        await sleep(i === 0 ? SETTLE_MS : 300 * (i + 1));
         await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
         acquiring = true;
         return;
@@ -322,6 +377,13 @@ function startReader(): Promise<void> {
     }
     throw lastError;
   });
+
+  startInFlight = run;
+  const clear = () => {
+    if (startInFlight === run) startInFlight = null;
+  };
+  void run.then(clear, clear);
+  return run;
 }
 
 function stopReader(): Promise<void> {
@@ -331,6 +393,24 @@ function stopReader(): Promise<void> {
     acquiring = false;
     if (!api || !wasAcquiring) return;
     await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
+  });
+}
+
+/** When the last scanner screen closes, release the reader after a few idle seconds. */
+function scheduleIdleStop() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (mountedCount === 0) void stopReader();
+  }, IDLE_STOP_MS);
+}
+
+// Closing the tab: release the reader so the next page (or program) can use it at once
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (acquiring && currentApi) {
+      void currentApi.stopAcquisition(readerUid).catch(() => undefined);
+    }
   });
 }
 
@@ -345,7 +425,7 @@ export function useFingerprintReader() {
   const [devices, setDevices] = useState<string[]>([]);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [attempt, setAttempt] = useState(0);
-  // A tip about the last scan (finger too light, off-centre...). It never blocks the scan.
+  // A tip about the last scan (finger too light, off-centre...)
   const [hint, setHint] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<ReaderDiagnostics>(NO_DIAGNOSTICS);
   // How many times the connection was recovered automatically in a row
@@ -353,13 +433,29 @@ export function useFingerprintReader() {
   // Quality and image arrive as two events; these two refs pair them up
   const recentQuality = useRef<{ value: string; at: number } | null>(null);
   const pendingSample = useRef<{ raw: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // How many clearly bad scans in a row were skipped
+  const badStreak = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
 
-    // Every image from the reader is kept. The quality only decides which tip is shown.
+    mountedCount += 1;
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+
+    // Keep the image unless it is clearly unusable (and not more than MAX_SKIPPED_BAD times in a row).
     function decide(raw: string, quality: string | null) {
       if (cancelled) return;
+
+      if (quality !== null && BAD_QUALITY.has(qualityKey(quality)) && badStreak.current < MAX_SKIPPED_BAD) {
+        badStreak.current += 1;
+        setHint(qualityHint(quality));
+        return;
+      }
+      badStreak.current = 0;
+
       setHint(quality === null ? null : qualityHint(quality));
       const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: quality ?? 'Good', at: new Date() };
       setCaptures((prev) => [...prev, next]);
@@ -382,11 +478,12 @@ export function useFingerprintReader() {
         if (cancelled) return;
         readerUid = readerUid ?? uid;
         setDevices((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
-        setStatus((prev) => (prev === 'capturing' ? prev : 'ready'));
+        setStatus((prev) => (prev === 'capturing' || prev === 'starting' ? prev : 'ready'));
       },
       onDeviceDisconnected: (uid) => {
         if (cancelled) return;
         setDevices((prev) => prev.filter((id) => id !== uid));
+        if (readerUid === uid) readerUid = undefined; // do not keep pointing at a reader that is gone
       },
       onSample: (raw) => {
         if (cancelled) return;
@@ -463,20 +560,30 @@ export function useFingerprintReader() {
       if (pendingSample.current) clearTimeout(pendingSample.current.timer);
       pendingSample.current = null;
       recentQuality.current = null;
-      // Queued, so the next screen only starts after the reader was released
-      void stopReader();
+      // Do NOT stop the reader now: the next screen (Check-Out after Check-In) reuses it.
+      // It is released after a few idle seconds if no scanner screen opens.
+      mountedCount = Math.max(0, mountedCount - 1);
+      if (mountedCount === 0) scheduleIdleStop();
     };
   }, [attempt]);
 
-  const start = useCallback(async () => {
+  /** fresh = true restarts the reader (buttons). fresh = false reuses a running reader (kiosk auto start). */
+  const start = useCallback(async (fresh = false) => {
     setCaptures([]);
     setHint(null);
     setDiagnostics(NO_DIAGNOSTICS);
+    badStreak.current = 0;
+    recentQuality.current = null;
+    if (pendingSample.current) {
+      clearTimeout(pendingSample.current.timer);
+      pendingSample.current = null;
+    }
+    setStatus('starting');
     try {
-      await startReader();
+      await startReader(fresh);
       setStatus('capturing');
     } catch (err) {
-      resetApi();
+      await hardReset();
       if (err instanceof SdkError) {
         setStatus('sdk-error');
       } else if (autoRecoveries.current < AUTO_RECOVER_LIMIT) {
@@ -495,20 +602,23 @@ export function useFingerprintReader() {
     setStatus((prev) => (prev === 'capturing' ? 'ready' : prev));
   }, []);
 
-  const retry = useCallback(() => {
-    resetApi();
+  /** Restart the reader: stop it, close the old connection, connect again. */
+  const retry = useCallback(async () => {
     autoRecoveries.current = 0;
     setStatus('loading');
     setDevices([]);
     setCaptures([]);
     setHint(null);
     setDiagnostics(NO_DIAGNOSTICS);
+    await hardReset();
     setAttempt((n) => n + 1);
   }, []);
 
-  // If the reader is unplugged while ready/capturing, report it as missing
+  // If the reader is unplugged while ready/starting/capturing, report it as missing
   const effectiveStatus: ReaderStatus =
-    (status === 'ready' || status === 'capturing') && devices.length === 0 ? 'no-device' : status;
+    (status === 'ready' || status === 'starting' || status === 'capturing') && devices.length === 0
+      ? 'no-device'
+      : status;
 
   return { status: effectiveStatus, devices, captures, hint, diagnostics, start, stop, retry };
 }

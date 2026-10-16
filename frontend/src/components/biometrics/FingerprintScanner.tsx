@@ -25,6 +25,7 @@ const helpText: Record<ReaderStatus, string> = {
   'no-device':
     'The helper software is running but no reader was found. Unplug the reader, plug it back in, then press Retry.',
   ready: 'Reader found. Press "Start scanning", then place a finger on the sensor.',
+  starting: 'Starting the reader... one moment.',
   capturing: 'Place your finger on the sensor, then lift it. The red light should be on.',
 };
 
@@ -35,6 +36,7 @@ const kioskText: Record<ReaderStatus, { title: string; sub?: string }> = {
   'no-agent': { title: 'Fingerprint software is not running', sub: 'Please contact IT support.' },
   'no-device': { title: 'Fingerprint reader not detected', sub: 'Check the USB connection, then press Retry.' },
   ready: { title: 'Reader ready', sub: 'Press Start scanning.' },
+  starting: { title: 'Starting the fingerprint reader...', sub: 'One moment.' },
   capturing: { title: 'Place your finger on the reader', sub: 'Hold it steady, then lift.' },
 };
 
@@ -54,8 +56,9 @@ export default function FingerprintScanner({
     if (!autoStart) return;
     if (status === 'ready' && !autoStarted.current) {
       autoStarted.current = true;
-      void start();
-    } else if (status !== 'ready' && status !== 'capturing') {
+      // Reuse the reader if it is already running (Check-In then Check-Out)
+      void start(false);
+    } else if (status === 'loading' || status === 'sdk-error' || status === 'no-agent' || status === 'no-device') {
       // The connection was lost and rebuilt: start scanning again when the reader is back
       autoStarted.current = false;
     }
@@ -78,6 +81,8 @@ export default function FingerprintScanner({
   const last = captures[captures.length - 1];
   const canStart = status === 'ready';
   const canRetry = status === 'sdk-error' || status === 'no-agent' || status === 'no-device';
+  // The reader is up: a "Restart reader" button can fix a reader that stays silent
+  const canRestart = status === 'ready' || status === 'starting' || status === 'capturing';
   // What the reader has reported so far, so a problem can be located (reader silent vs scans arriving)
   const diagnosticsText = diagnostics.lastError
     ? `Reader: ${diagnostics.lastError}`
@@ -128,12 +133,22 @@ export default function FingerprintScanner({
         {(canRetry || (status === 'ready' && !done)) && (
           <div className="flex gap-2">
             {canRetry && (
-              <Button variant="secondary" onClick={retry}>
+              <Button variant="secondary" onClick={() => void retry()}>
                 Retry
               </Button>
             )}
-            {status === 'ready' && !done && <Button onClick={() => void start()}>Start scanning</Button>}
+            {status === 'ready' && !done && <Button onClick={() => void start(true)}>Start scanning</Button>}
           </div>
+        )}
+
+        {status === 'capturing' && !done && (
+          <button
+            type="button"
+            onClick={() => void retry()}
+            className="text-xs text-gray-400 underline hover:text-gray-600"
+          >
+            Reader not responding? Restart reader
+          </button>
         )}
       </div>
     );
@@ -144,7 +159,7 @@ export default function FingerprintScanner({
     status === 'loading' ? 'loading' : status === 'sdk-error' || status === 'no-agent' ? 'fail' : 'done';
   const deviceState: StepState = agentState !== 'done' ? 'pending' : devices.length > 0 ? 'done' : 'fail';
   const scanState: StepState =
-    captures.length >= required ? 'done' : status === 'capturing' ? 'loading' : 'pending';
+    captures.length >= required ? 'done' : status === 'capturing' || status === 'starting' ? 'loading' : 'pending';
 
   const steps: ScanStep[] = [
     {
@@ -211,12 +226,21 @@ export default function FingerprintScanner({
             Stop
           </Button>
         ) : (
-          <Button variant={done && onSubmit ? 'secondary' : 'primary'} onClick={() => void start()} disabled={!canStart}>
-            {captures.length > 0 ? 'Scan again' : 'Start scanning'}
+          <Button
+            variant={done && onSubmit ? 'secondary' : 'primary'}
+            onClick={() => void start(true)}
+            disabled={!canStart}
+          >
+            {status === 'starting' ? 'Starting reader...' : captures.length > 0 ? 'Scan again' : 'Start scanning'}
+          </Button>
+        )}
+        {canRestart && (
+          <Button variant="secondary" onClick={() => void retry()}>
+            Restart reader
           </Button>
         )}
         {canRetry && (
-          <Button variant="secondary" onClick={retry}>
+          <Button variant="secondary" onClick={() => void retry()}>
             Retry
           </Button>
         )}
