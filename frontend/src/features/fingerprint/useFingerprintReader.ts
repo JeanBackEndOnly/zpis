@@ -26,6 +26,39 @@ const START_TIMEOUT_MS = 4000;
 const START_ATTEMPTS = 5;
 const STOP_TIMEOUT_MS = 2000;
 const AUTO_RECOVER_LIMIT = 3;
+// A scan is only used when the reader says its quality is Good
+const GOOD_QUALITY = 'Good';
+// The reader reports quality just before or just after the image: pair them within this time
+const QUALITY_WINDOW_MS = 1500;
+const QUALITY_WAIT_MS = 400;
+
+// What to tell the person when the reader says the scan was poor
+const QUALITY_HELP: Record<string, string> = {
+  NoImage: 'No finger detected. Place your finger on the reader.',
+  TooLight: 'Finger too light. Press a little firmer.',
+  PressureTooLight: 'Finger too light. Press a little firmer.',
+  TooDark: 'Pressing too hard. Ease off a little.',
+  PressureTooHard: 'Pressing too hard. Ease off a little.',
+  WetFingerprint: 'Finger is too wet. Dry it and try again.',
+  LowContrast: 'Scan is faint. Press firmly and keep still.',
+  NotEnoughFeatures: 'Scan is not clear. Cover the whole sensor with your finger.',
+  NotCentered: 'Center your finger on the sensor.',
+  TooHigh: 'Move your finger down a little.',
+  TooLow: 'Move your finger up a little.',
+  TooLeft: 'Move your finger to the right a little.',
+  TooRight: 'Move your finger to the left a little.',
+  TooSmall: 'Cover more of the sensor with your finger.',
+  TooShort: 'Keep your finger on the sensor a little longer.',
+  TooFast: 'Too fast. Place your finger and hold it still.',
+  TooSlow: 'Too slow. Place and lift your finger steadily.',
+  TooSkewed: 'Place your finger flat on the sensor.',
+  RotatedTooMuch: 'Place your finger straight on the sensor.',
+  FakeFinger: 'The reader did not accept this finger. Try again.',
+};
+
+function qualityHelp(quality: string): string {
+  return QUALITY_HELP[quality] ?? 'The scan was not clear. Place your finger again.';
+}
 
 interface DeviceEvent {
   deviceUid: string;
@@ -274,11 +307,28 @@ export function useFingerprintReader() {
   const [devices, setDevices] = useState<string[]>([]);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [attempt, setAttempt] = useState(0);
+  // Why the last scan was not used (poor quality), shown so the person can fix it
+  const [rejection, setRejection] = useState<string | null>(null);
   // How many times the connection was recovered automatically in a row
   const autoRecoveries = useRef(0);
+  // Quality and image arrive as two events; these two refs pair them up
+  const recentQuality = useRef<{ value: string; at: number } | null>(null);
+  const pendingSample = useRef<{ raw: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+
+    // Only a good scan is kept. A poor one is dropped with a hint, and the reader keeps waiting for the next try.
+    function decide(raw: string, quality: string | null) {
+      if (cancelled) return;
+      if (quality !== null && quality !== GOOD_QUALITY) {
+        setRejection(qualityHelp(quality));
+        return;
+      }
+      setRejection(null);
+      const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: quality ?? GOOD_QUALITY, at: new Date() };
+      setCaptures((prev) => [...prev, next]);
+    }
 
     const listener: Listener = {
       onCommunicationFailed: () => {
@@ -304,12 +354,41 @@ export function useFingerprintReader() {
       },
       onSample: (raw) => {
         if (cancelled) return;
-        const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: 'Good', at: new Date() };
-        setCaptures((prev) => [...prev, next]);
+
+        // Quality was reported just before this image: decide now
+        const q = recentQuality.current;
+        recentQuality.current = null;
+        if (q && Date.now() - q.at < QUALITY_WINDOW_MS) {
+          decide(raw, q.value);
+          return;
+        }
+
+        // Otherwise wait a moment for the quality report; if none comes, accept the image
+        if (pendingSample.current) {
+          clearTimeout(pendingSample.current.timer);
+          decide(pendingSample.current.raw, null);
+        }
+        const timer = setTimeout(() => {
+          pendingSample.current = null;
+          decide(raw, null);
+        }, QUALITY_WAIT_MS);
+        pendingSample.current = { raw, timer };
       },
       onQuality: (quality) => {
         if (cancelled) return;
-        setCaptures((prev) => (prev.length ? [...prev.slice(0, -1), { ...prev[prev.length - 1], quality }] : prev));
+
+        // Quality arrived after the image: decide for that image
+        if (pendingSample.current) {
+          clearTimeout(pendingSample.current.timer);
+          const raw = pendingSample.current.raw;
+          pendingSample.current = null;
+          decide(raw, quality);
+          return;
+        }
+
+        // Quality arrived first: remember it for the image that follows
+        recentQuality.current = { value: quality, at: Date.now() };
+        if (quality !== GOOD_QUALITY) setRejection(qualityHelp(quality));
       },
     };
     listeners.add(listener);
@@ -339,6 +418,9 @@ export function useFingerprintReader() {
     return () => {
       cancelled = true;
       listeners.delete(listener);
+      if (pendingSample.current) clearTimeout(pendingSample.current.timer);
+      pendingSample.current = null;
+      recentQuality.current = null;
       // Queued, so the next screen only starts after the reader was released
       void stopReader();
     };
@@ -346,6 +428,7 @@ export function useFingerprintReader() {
 
   const start = useCallback(async () => {
     setCaptures([]);
+    setRejection(null);
     try {
       await startReader();
       setStatus('capturing');
@@ -375,6 +458,7 @@ export function useFingerprintReader() {
     setStatus('loading');
     setDevices([]);
     setCaptures([]);
+    setRejection(null);
     setAttempt((n) => n + 1);
   }, []);
 
@@ -382,5 +466,5 @@ export function useFingerprintReader() {
   const effectiveStatus: ReaderStatus =
     (status === 'ready' || status === 'capturing') && devices.length === 0 ? 'no-device' : status;
 
-  return { status: effectiveStatus, devices, captures, start, stop, retry };
+  return { status: effectiveStatus, devices, captures, rejection, start, stop, retry };
 }

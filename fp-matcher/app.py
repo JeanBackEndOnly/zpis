@@ -9,7 +9,9 @@ Settings (environment variables):
   MATCHER_TOKEN        REQUIRED. Requests must send "Authorization: Bearer <token>".
                        Without it every /identify request is refused (503).
                        Local testing only: ALLOW_NO_TOKEN=1 turns the check off.
-  MIN_INLIERS          matched keypoints needed to accept a match (default 15; higher = stricter)
+  MIN_INLIERS          matched keypoints needed to accept a match (default 12; higher = stricter)
+  MIN_MARGIN           the best person must beat the runner-up by this many keypoints (default 4)
+  CACHE_SAMPLES        how many enrolled samples to keep analysed in memory (default 2000, ~100 KB each)
   PORT                 default 5000
   HOST                 default 127.0.0.1 (keep it that way; only Laravel should reach this service)
   THREADS              worker threads of the production server (default 2)
@@ -26,9 +28,12 @@ import os
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(int(os.environ.get("MAX_IMAGE_PIXELS", "4000000"))))
 
 import base64
+import hashlib
 import hmac
 import logging
 import struct
+import threading
+from collections import OrderedDict
 
 import cv2
 import numpy as np
@@ -40,7 +45,9 @@ logging.basicConfig(level=logging.INFO)
 
 TOKEN = os.environ.get("MATCHER_TOKEN", "").strip()
 ALLOW_NO_TOKEN = os.environ.get("ALLOW_NO_TOKEN", "") == "1"
-MIN_INLIERS = int(os.environ.get("MIN_INLIERS", "15"))
+MIN_INLIERS = int(os.environ.get("MIN_INLIERS", "12"))
+MIN_MARGIN = int(os.environ.get("MIN_MARGIN", "4"))
+CACHE_SAMPLES = int(os.environ.get("CACHE_SAMPLES", "2000"))
 FULL_SCORE_INLIERS = 40  # this many inliers (or more) = score 100
 
 MAX_IMAGE_SIDE = int(os.environ.get("MAX_IMAGE_SIDE", "2000"))
@@ -54,9 +61,22 @@ app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_REQUEST_MB", "64")) *
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-_sift = cv2.SIFT_create(nfeatures=800)
-_clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-_matcher = cv2.BFMatcher(cv2.NORM_L2)
+# OpenCV objects keep internal buffers, so they must NOT be shared between threads
+# (the production server handles requests in parallel; sharing them gave random bad scans).
+_local = threading.local()
+
+
+def engines():
+    if not hasattr(_local, "sift"):
+        _local.sift = cv2.SIFT_create(nfeatures=800)
+        _local.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        _local.matcher = cv2.BFMatcher(cv2.NORM_L2)
+    return _local
+
+
+# Enrolled samples never change, so their analysis is kept and reused between scans.
+_cache = OrderedDict()
+_cache_lock = threading.Lock()
 
 
 def decode_b64(value):
@@ -81,50 +101,122 @@ def png_size_ok(raw):
     return 0 < width <= MAX_IMAGE_SIDE and 0 < height <= MAX_IMAGE_SIDE and width * height <= MAX_IMAGE_PIXELS
 
 
+def finger_mask(img):
+    """Where the finger is: ridges make the image vary locally, empty glass does not.
+    Returns (mask, covered_fraction)."""
+    f = img.astype(np.float32)
+    mean = cv2.GaussianBlur(f, (0, 0), 6)
+    var = cv2.GaussianBlur(f * f, (0, 0), 6) - mean * mean
+    std = np.sqrt(np.maximum(var, 0))
+    std8 = cv2.normalize(std, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    _, mask = cv2.threshold(std8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)
+    covered = float(np.count_nonzero(mask)) / mask.size
+    # keep keypoints away from the edge of the finger, where the outline fools the detector
+    mask = cv2.erode(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    return mask, covered
+
+
+def analyse(raw):
+    """PNG bytes -> (points, sizes, descriptors) or None if the image is unusable."""
+    img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if img is None or min(img.shape) < 32:
+        log.warning("image is empty or too small")
+        return None
+
+    # same size for every scan, so scans from the same reader are comparable
+    scale = 400.0 / max(img.shape)
+    img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+    mask, covered = finger_mask(img)
+    if covered < 0.12:
+        log.warning("no finger found in the image (covered %.0f%%)", covered * 100)
+        return None
+
+    # even out light/dark patches (uneven pressure, dry or wet areas), then boost contrast
+    f = img.astype(np.float32)
+    mean = cv2.GaussianBlur(f, (0, 0), 10)
+    std = np.sqrt(np.maximum(cv2.GaussianBlur((f - mean) ** 2, (0, 0), 10), 1.0))
+    norm = np.clip((f - mean) / std * 40.0 + 128.0, 0, 255).astype(np.uint8)
+    norm = engines().clahe.apply(norm)
+
+    kps, desc = engines().sift.detectAndCompute(norm, mask)
+    if desc is None or len(kps) < 8:
+        log.warning("not enough detail in the image (%s keypoints)", 0 if desc is None else len(kps))
+        return None
+
+    pts = np.float32([k.pt for k in kps])
+    sizes = np.float32([k.size for k in kps])
+    return pts, sizes, np.clip(np.rint(desc), 0, 255).astype(np.uint8)
+
+
 def extract(b64_png):
-    """base64 PNG -> (keypoints, descriptors) or None if the image is unusable."""
+    """base64 PNG -> features, or None. Results are cached by content."""
+    if not isinstance(b64_png, str):
+        return None
+    key = hashlib.sha1(b64_png.encode("ascii", "ignore")).digest()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+            return hit
+
     try:
         raw = decode_b64(b64_png)
         if not png_size_ok(raw):
             log.warning("image refused: not a PNG, or too large (bytes=%s)", len(raw))
             return None
-        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_GRAYSCALE)
+        feats = analyse(raw)
     except Exception as exc:
         log.warning("could not decode image: %s", exc)
         return None
-    if img is None or min(img.shape) < 32:
-        log.warning("image is empty or too small")
-        return None
 
-    # normalise size and contrast so different scans are comparable
-    scale = 400.0 / max(img.shape)
-    img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    img = _clahe.apply(img)
-
-    kps, desc = _sift.detectAndCompute(img, None)
-    if desc is None or len(kps) < 8:
-        return None
-    return kps, desc
+    if feats is not None and CACHE_SAMPLES > 0:
+        with _cache_lock:
+            _cache[key] = feats
+            while len(_cache) > CACHE_SAMPLES:
+                _cache.popitem(last=False)
+    return feats
 
 
 def inliers(a, b):
-    """Number of keypoints that agree on one rotation/shift/scale between two prints."""
-    kp1, d1 = a
-    kp2, d2 = b
+    """Number of keypoints that agree on one rotation/shift between two prints.
+    Both prints come from the same reader, so the size must stay about the same;
+    matches that need a big zoom are coincidences and are thrown away."""
+    pts1, sizes1, d1 = a
+    pts2, sizes2, d2 = b
     try:
-        pairs = _matcher.knnMatch(d1, d2, k=2)
+        pairs = engines().matcher.knnMatch(d1.astype(np.float32), d2.astype(np.float32), k=2)
     except cv2.error:
         return 0
-    good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
-    if len(good) < 8:
+
+    good = []
+    for p in pairs:
+        if len(p) < 2 or p[0].distance >= 0.8 * p[1].distance:
+            continue
+        ratio = sizes2[p[0].trainIdx] / max(sizes1[p[0].queryIdx], 1e-3)
+        if 0.7 <= ratio <= 1.43:
+            good.append(p[0])
+    if len(good) < 6:
         return 0
-    src = np.float32([kp1[m.queryIdx].pt for m in good])
-    dst = np.float32([kp2[m.trainIdx].pt for m in good])
+
+    src = np.float32([pts1[m.queryIdx] for m in good])
+    dst = np.float32([pts2[m.trainIdx] for m in good])
     try:
-        matrix, mask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=6.0)
+        matrix, mask = cv2.estimateAffinePartial2D(
+            src, dst, method=cv2.RANSAC, ransacReprojThreshold=5.0, maxIters=2000, confidence=0.995
+        )
     except cv2.error:
         return 0
-    return int(mask.sum()) if mask is not None else 0
+    if matrix is None or mask is None:
+        return 0
+
+    zoom = float(np.hypot(matrix[0, 0], matrix[1, 0]))
+    if not 0.85 <= zoom <= 1.18:
+        return 0
+    return int(mask.sum())
 
 
 def authorized():
@@ -166,23 +258,33 @@ def identify():
     if probe is None:
         return jsonify(error="probe image is not usable"), 422
 
-    best_id, best = None, 0
+    # best score of every person (their best sample counts)
+    scores = {}
     for cand in candidates:
         if not isinstance(cand, dict) or not isinstance(cand.get("id"), int):
             continue
         samples = cand.get("samples", [])
         if not isinstance(samples, list) or len(samples) > MAX_SAMPLES:
             continue
+        person_best = 0
         for sample in samples:
             feats = extract(sample)
             if feats is None:
                 continue
-            n = inliers(probe, feats)
-            if n > best:
-                best_id, best = cand["id"], n
+            person_best = max(person_best, inliers(probe, feats))
+        scores[cand["id"]] = person_best
 
-    log.info("identify: best_inliers=%s (need %s)", best, MIN_INLIERS)
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    best_id, best = ranked[0] if ranked else (None, 0)
+    runner_up = ranked[1][1] if len(ranked) > 1 else 0
+
+    log.info("identify: best_inliers=%s runner_up=%s (need %s, lead of %s)", best, runner_up, MIN_INLIERS, MIN_MARGIN)
     if best_id is None or best < MIN_INLIERS:
+        return jsonify(matched=False, best_inliers=best)
+
+    # Two people scoring almost the same is a doubtful result: better to scan again than to clock the wrong person
+    if best - runner_up < MIN_MARGIN:
+        log.warning("identify: result refused, too close to another person (%s vs %s)", best, runner_up)
         return jsonify(matched=False, best_inliers=best)
 
     return jsonify(matched=True, id=best_id, score=round(min(100.0, best * 100.0 / FULL_SCORE_INLIERS), 1))
