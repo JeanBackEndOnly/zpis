@@ -285,8 +285,6 @@ const emptyPasswords = { current_password: '', password: '', password_confirmati
 
 function PasswordSection() {
   const toast = useToast();
-  const [show, setShow] = useState(false);
-
   const form = useSectionForm(emptyPasswords, async (values) => {
     const res = await accountService.changePassword({
       current_password: values.current_password,
@@ -318,7 +316,6 @@ function PasswordSection() {
         <PasswordInput
           label="Current password"
           value={form.values.current_password}
-          show={show}
           error={form.errors.current_password?.[0]}
           autoComplete="current-password"
           onChange={(v) => form.set('current_password', v)}
@@ -326,7 +323,6 @@ function PasswordSection() {
         <PasswordInput
           label="New password"
           value={form.values.password}
-          show={show}
           error={form.errors.password?.[0]}
           hint="At least 8 characters."
           autoComplete="new-password"
@@ -335,21 +331,12 @@ function PasswordSection() {
         <PasswordInput
           label="Confirm new password"
           value={form.values.password_confirmation}
-          show={show}
           error={mismatch ? 'The passwords do not match.' : undefined}
           autoComplete="new-password"
           onChange={(v) => form.set('password_confirmation', v)}
         />
 
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setShow((s) => !s)}
-            className="inline-flex items-center gap-2 text-sm text-gray-500 transition hover:text-gray-800"
-          >
-            {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            {show ? 'Hide passwords' : 'Show passwords'}
-          </button>
+        <div className="mt-2 flex justify-end">
           <Button type="submit" loading={form.saving}>Update password</Button>
         </div>
       </form>
@@ -372,25 +359,37 @@ function PasswordSection() {
 interface PasswordInputProps {
   label: string;
   value: string;
-  show: boolean;
   error?: string;
   hint?: string;
   autoComplete: string;
   onChange: (value: string) => void;
 }
 
-function PasswordInput({ label, value, show, error, hint, autoComplete, onChange }: PasswordInputProps) {
+function PasswordInput({ label, value, error, hint, autoComplete, onChange }: PasswordInputProps) {
+  const [show, setShow] = useState(false);
+
   return (
     <FormField label={label} error={error} hint={hint}>
-      <input
-        className="input"
-        type={show ? 'text' : 'password'}
-        value={value}
-        required
-        minLength={label.startsWith('Current') ? undefined : 8}
-        autoComplete={autoComplete}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      <div className="relative">
+        <input
+          className="input pr-11"
+          type={show ? 'text' : 'password'}
+          value={value}
+          required
+          minLength={label.startsWith('Current') ? undefined : 8}
+          autoComplete={autoComplete}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((s) => !s)}
+          aria-label={show ? 'Hide password' : 'Show password'}
+          title={show ? 'Hide password' : 'Show password'}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+        >
+          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
     </FormField>
   );
 }

@@ -5,6 +5,7 @@ import { hrAccountService } from '../../services/hr/accountService';
 import type { Employee, EmployeePayload } from '../../types/admin/employee';
 
 // HR can only manage these roles (never Admin or HR)
+// Only the admin can change the password of an existing account (Admin > Employees)
 const roleOptions: Option[] = [
   { value: 'payroll', label: 'Payroll' },
   { value: 'head', label: 'Head' },
@@ -69,8 +70,10 @@ export default function Accounts() {
           type: 'password',
           required: 'create',
           full: true,
+          // HR sets the first password when creating an account. Changing the password of an
+          // existing account is for the admin only, so the field is hidden when editing.
+          createOnly: true,
           placeholder: 'At least 8 characters',
-          editHint: 'Leave blank to keep the current password.',
         },
         { name: 'user_role', label: 'Role', type: 'select', options: roleOptions },
         { name: 'status', label: 'Status', type: 'select', options: statusOptions },

@@ -51,9 +51,13 @@ export default function FingerprintScanner({
   const captureSent = useRef(false);
 
   useEffect(() => {
-    if (autoStart && status === 'ready' && !autoStarted.current) {
+    if (!autoStart) return;
+    if (status === 'ready' && !autoStarted.current) {
       autoStarted.current = true;
       void start();
+    } else if (status !== 'ready' && status !== 'capturing') {
+      // The connection was lost and rebuilt: start scanning again when the reader is back
+      autoStarted.current = false;
     }
   }, [autoStart, status, start]);
 

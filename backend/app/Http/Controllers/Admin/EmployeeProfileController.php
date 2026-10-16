@@ -193,6 +193,63 @@ class EmployeeProfileController extends Controller
     }
 
     /**
+     * Archive the employee record (soft delete). The history and audit log are kept.
+     * The account itself stays; archiving accounts is done in Archived Accounts / Employees.
+     * Logged as an admin override.
+     */
+    public function archive(Request $request, User $user): JsonResponse
+    {
+        try {
+            $this->authorize('manage', EmployeeInformation::class);
+
+            $employee = $user->employee_information;
+
+            if (! $employee) {
+                return response()->json([
+                    'status' => 0,
+                    'message' => 'This employee has no employment details to archive.',
+                ], 422);
+            }
+
+            // EmployeeInformationPolicy::delete: admin only
+            $this->authorize('delete', $employee);
+
+            // A head cannot be archived while still assigned to head a department or unit
+            $heads = Department::where('head_employee_id', $employee->id)->pluck('department_name')
+                ->merge(UnitSection::where('head_employee_id', $employee->id)->pluck('unit_section_name'));
+
+            if ($heads->isNotEmpty()) {
+                return response()->json([
+                    'status' => 0,
+                    'message' => 'This employee is currently the head of ' . $heads->implode(', ')
+                        . '. Assign another head in System Management before archiving.',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($request, $employee) {
+                $employee->delete(); // soft delete
+
+                $this->audit(
+                    $request,
+                    'archived',
+                    $employee,
+                    ['employee_record' => 'Active'],
+                    ['employee_record' => 'Archived']
+                );
+            });
+
+            return response()->json([
+                'status' => 1,
+                'message' => $user->full_name . "'s employee record has been archived successfully.",
+            ], 200);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
+        } catch (\Throwable $e) {
+            return $this->serverError($e);
+        }
+    }
+
+    /**
      * Audit log tab: every change made to this employee's profile
      * (personal info, employment details + salary, leave credits), newest first.
      * Admin sees everything; HR would not see admin entries (matrix rule).

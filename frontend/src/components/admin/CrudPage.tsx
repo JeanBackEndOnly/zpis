@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ChevronLeft, ChevronRight, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
@@ -36,6 +36,7 @@ export interface Field {
     ctx: { form: Record<string, string>; row: Record<string, unknown> | null },
   ) => boolean;
   editOnly?: boolean; // show this field only when editing (hidden when adding)
+  createOnly?: boolean; // show this field only when adding (hidden when editing)
   required?: boolean | 'create'; // default true; 'create' = required only when adding
   placeholder?: string;
   editHint?: string; // helper text shown only when editing
@@ -61,6 +62,44 @@ interface Props<T, P> {
   removeLabel?: string; // text of the remove action, default "Delete" (use "Archive" for soft delete)
   removeNote?: string; // sentence shown under the confirmation question
   canRemove?: (row: T) => boolean; // hide the remove button for some rows
+}
+
+// Password box with a show / hide (eye) button
+function PasswordControl({
+  value,
+  required,
+  placeholder,
+  onChange,
+}: {
+  value: string;
+  required: boolean;
+  placeholder?: string;
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  const [show, setShow] = useState(false);
+
+  return (
+    <div className="relative">
+      <input
+        className="input pr-11"
+        type={show ? 'text' : 'password'}
+        value={value}
+        placeholder={placeholder}
+        onChange={onChange}
+        required={required}
+        autoComplete="new-password"
+      />
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        aria-label={show ? 'Hide password' : 'Show password'}
+        title={show ? 'Hide password' : 'Show password'}
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+      >
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
 }
 
 export default function CrudPage<T extends { id: number }, P extends object>({
@@ -140,8 +179,10 @@ export default function CrudPage<T extends { id: number }, P extends object>({
 
   const setField = (name: string, value: string) => setForm((prev) => ({ ...prev, [name]: value }));
 
-  // Fields shown in the form (some are hidden while adding)
-  const visibleFields = fields.filter((f) => !(f.editOnly && editingId === null));
+  // Fields shown in the form (some are hidden while adding, some while editing)
+  const visibleFields = fields.filter(
+    (f) => !(f.editOnly && editingId === null) && !(f.createOnly && editingId !== null),
+  );
 
   const isRequired = (f: Field) =>
     f.required === undefined || f.required === true || (f.required === 'create' && editingId === null);
@@ -279,6 +320,10 @@ export default function CrudPage<T extends { id: number }, P extends object>({
       );
     }
 
+    if (f.type === 'password') {
+      return <PasswordControl value={value} required={required} placeholder={f.placeholder} onChange={onChange} />;
+    }
+
     return (
       <input
         className="input"
@@ -287,7 +332,7 @@ export default function CrudPage<T extends { id: number }, P extends object>({
         placeholder={f.placeholder}
         onChange={onChange}
         required={required}
-        autoComplete={f.type === 'password' ? 'new-password' : 'off'}
+        autoComplete="off"
       />
     );
   }
