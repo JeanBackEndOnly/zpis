@@ -23,6 +23,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const WEBSDK_URL = 'https://unpkg.com/@digitalpersona/websdk@v1';
 const FINGERPRINT_URL = 'https://unpkg.com/@digitalpersona/fingerprint@v1';
+// The helper's own address. The SDK asks it for its connection details first.
+const AGENT_CONNECTION_URL = 'https://127.0.0.1:52181/get_connection';
+const AGENT_PROBE_TIMEOUT_MS = 3000;
 const DETECT_TIMEOUT_MS = 8000;
 const DETECT_ATTEMPTS = 3;
 const PING_TIMEOUT_MS = 3000;
@@ -39,6 +42,9 @@ const WATCHDOG_TICK_MS = 2000;
 // Automatic retry delays for the error states
 const RETRY_NO_DEVICE_MS = 3000;
 const RETRY_OTHER_MS = 5000;
+// While the helper stays broken, retries slow down by this much each time, up to the maximum
+const RETRY_BACKOFF_STEP_MS = 3000;
+const RETRY_MAX_MS = 30000;
 // The reader reports quality just before or just after the image: pair them within this time
 const QUALITY_WINDOW_MS = 1500;
 const QUALITY_WAIT_MS = 400;
@@ -233,6 +239,42 @@ interface Listener {
 
 class SdkError extends Error {}
 
+/** The helper software did not answer properly. `detail` is the real reason, shown on screen. */
+class AgentError extends Error {
+  detail: string;
+  constructor(detail: string) {
+    super(detail);
+    this.detail = detail;
+  }
+}
+
+/**
+ * Ask the helper for its connection details ONCE, ourselves, before the SDK is used.
+ * If the helper is broken (for example a 404), the SDK is never started, so it cannot pile up
+ * connections that keep retrying in the background. Returns null when the helper answers properly.
+ */
+async function probeAgent(): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AGENT_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(AGENT_CONNECTION_URL, { cache: 'no-store', signal: controller.signal });
+    if (res.ok) return null;
+
+    let reason = '';
+    try {
+      const body = (await res.json()) as { code?: number; message?: string };
+      reason = [body.message, body.code !== undefined ? `code ${body.code}` : ''].filter(Boolean).join(', ');
+    } catch {
+      /* the answer had no readable body */
+    }
+    return `The helper answered with error ${res.status}${reason ? ` (${reason})` : ''}.`;
+  } catch {
+    return 'The helper did not answer (not running, blocked, or its certificate was not accepted).';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const listeners = new Set<Listener>();
 let apiPromise: Promise<FingerprintApi> | null = null;
 let currentApi: FingerprintApi | null = null;
@@ -271,6 +313,10 @@ function getApi(): Promise<FingerprintApi> {
       } catch {
         throw new SdkError('sdk download failed');
       }
+
+      // Check the helper first. If it is broken, stop here: no SDK connection is created.
+      const agentProblem = await probeAgent();
+      if (agentProblem) throw new AgentError(agentProblem);
 
       const sdk = window.Fingerprint;
       if (!sdk) throw new SdkError('sdk missing');
@@ -360,7 +406,7 @@ async function detectDevices(): Promise<string[] | null> {
       readerUid = found[0];
       return found;
     } catch (err) {
-      if (err instanceof SdkError) throw err;
+      if (err instanceof SdkError || err instanceof AgentError) throw err;
       await sleep(400);
     }
   }
@@ -479,6 +525,10 @@ export function useFingerprintReader() {
   const [devices, setDevices] = useState<string[]>([]);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [attempt, setAttempt] = useState(0);
+  // Counts finished look-ups, so the automatic retry timer starts again after each one even if the status did not change
+  const [settled, setSettled] = useState(0);
+  // The real reason when the helper software is not working (shown on screen)
+  const [agentDetail, setAgentDetail] = useState<string | null>(null);
   // A tip about the last scan (finger too light, off-centre...)
   const [hint, setHint] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<ReaderDiagnostics>(NO_DIAGNOSTICS);
@@ -595,9 +645,9 @@ export function useFingerprintReader() {
 
     async function init() {
       try {
-        // After a failure wait a little longer each time (up to 3 s) before looking again
+        // After a failure wait a little longer each time (up to 1.5 s) before looking again
         if (autoRecoveries.current > 0) {
-          await sleep(Math.min(autoRecoveries.current * 600, 3000));
+          await sleep(Math.min(autoRecoveries.current * 600, 1500));
           if (cancelled) return;
         }
 
@@ -607,14 +657,25 @@ export function useFingerprintReader() {
         if (found === null) {
           // The agent did not answer at all: it is tried again automatically
           resetApi();
+          setAgentDetail('The helper did not answer when asked for the reader.');
           setStatus('no-agent');
           return;
         }
 
+        setAgentDetail(null);
         setDevices(found);
         setStatus(found.length ? 'ready' : 'no-device');
-      } catch {
-        if (!cancelled) setStatus('sdk-error');
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof AgentError) {
+          // The helper is there but broken: say so, and keep the message on screen while it is retried
+          setAgentDetail(err.detail);
+          setStatus('no-agent');
+        } else {
+          setStatus('sdk-error');
+        }
+      } finally {
+        if (!cancelled) setSettled((n) => n + 1);
       }
     }
 
@@ -646,16 +707,19 @@ export function useFingerprintReader() {
   // Error states are retried by themselves: nobody has to press anything
   useEffect(() => {
     if (effectiveStatus !== 'no-agent' && effectiveStatus !== 'no-device' && effectiveStatus !== 'sdk-error') return;
-    const delay = effectiveStatus === 'no-device' ? RETRY_NO_DEVICE_MS : RETRY_OTHER_MS;
+    // Retries get slower the longer the problem lasts, so a broken helper is not hammered
+    const delay =
+      effectiveStatus === 'no-device'
+        ? RETRY_NO_DEVICE_MS
+        : Math.min(RETRY_OTHER_MS + autoRecoveries.current * RETRY_BACKOFF_STEP_MS, RETRY_MAX_MS);
     const timer = setTimeout(() => {
       autoRecoveries.current += 1;
-      // A missing reader only needs a new look; a silent agent or missing SDK needs a new connection
-      if (effectiveStatus !== 'no-device') resetApi();
-      setStatus('loading');
+      // The screen keeps showing the real problem while the new try runs (no flip back to "Connecting...").
+      // Nothing to reset here: when the helper is broken no SDK connection exists, because it is checked first.
       setAttempt((n) => n + 1);
     }, delay);
     return () => clearTimeout(timer);
-  }, [effectiveStatus]);
+  }, [effectiveStatus, settled]);
 
   // Watchdog: a reader that has been silent for a while gets its session restarted quietly
   useEffect(() => {
@@ -720,6 +784,7 @@ export function useFingerprintReader() {
   const retry = useCallback(async () => {
     autoRecoveries.current = 0;
     setStatus('loading');
+    setAgentDetail(null);
     setDevices([]);
     setCaptures([]);
     setHint(null);
@@ -728,5 +793,5 @@ export function useFingerprintReader() {
     setAttempt((n) => n + 1);
   }, []);
 
-  return { status: effectiveStatus, devices, captures, hint, diagnostics, start, stop, retry };
+  return { status: effectiveStatus, agentDetail, devices, captures, hint, diagnostics, start, stop, retry };
 }

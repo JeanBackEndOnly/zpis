@@ -48,7 +48,7 @@ export default function FingerprintScanner({
   autoStart = true,
   onCapture,
 }: Props) {
-  const { status, devices, captures, hint, diagnostics, start } = useFingerprintReader();
+  const { status, agentDetail, devices, captures, hint, diagnostics, start } = useFingerprintReader();
   const autoStarted = useRef(false);
   const captureSent = useRef(false);
 
@@ -90,6 +90,8 @@ export default function FingerprintScanner({
   // A clean, single-purpose view: one big scan circle and one short status line. No buttons.
   if (onCapture) {
     const text = done ? { title: 'Verifying...', sub: 'Please wait.' } : kioskText[status];
+    // The real reason, so IT support can see what is wrong without opening the console
+    const kioskDetail = !done && status === 'no-agent' ? agentDetail : null;
 
     const ring = done
       ? 'border-green-300 bg-green-50'
@@ -121,6 +123,7 @@ export default function FingerprintScanner({
         <div role="status" aria-live="polite" className="max-w-sm">
           <p className={`text-lg font-semibold ${problem ? 'text-red-700' : 'text-gray-900'}`}>{text.title}</p>
           {text.sub && <p className="mt-1 text-sm text-gray-500">{text.sub}</p>}
+          {kioskDetail && <p className="mt-2 text-xs text-gray-400">{kioskDetail}</p>}
           {!done && status === 'capturing' && hint && <p className="mt-1 text-sm text-amber-700">{hint}</p>}
           {status === 'capturing' && <p className="mt-2 text-xs text-gray-400">{diagnosticsText}</p>}
         </div>
@@ -195,6 +198,7 @@ export default function FingerprintScanner({
           className={`mt-4 rounded-lg px-3 py-2 text-sm ${problem ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`}
         >
           {helpText[status]}
+          {status === 'no-agent' && agentDetail && <span className="mt-1 block text-xs opacity-80">{agentDetail}</span>}
         </p>
       )}
 
