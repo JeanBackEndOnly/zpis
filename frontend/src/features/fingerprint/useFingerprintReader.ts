@@ -16,48 +16,50 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   - start / stop / reconnect run one after another through a queue,
  *   - starting a scan always releases the reader first and retries by itself,
  *   - a lost connection is recovered automatically before an error is shown.
+ *
+ * Every image the reader delivers is kept. The reader's own "quality" opinion is only
+ * shown as a hint (it used to throw scans away, which made the reader look dead);
+ * the matcher on the server decides whether a scan is good enough.
  */
 
 const WEBSDK_URL = 'https://unpkg.com/@digitalpersona/websdk@v1';
 const FINGERPRINT_URL = 'https://unpkg.com/@digitalpersona/fingerprint@v1';
-const DETECT_TIMEOUT_MS = 5000;
+const DETECT_TIMEOUT_MS = 8000;
 const DETECT_ATTEMPTS = 3;
-const START_TIMEOUT_MS = 4000;
+const START_TIMEOUT_MS = 8000;
 const START_ATTEMPTS = 5;
 const STOP_TIMEOUT_MS = 2000;
 const AUTO_RECOVER_LIMIT = 3;
-// A scan is only used when the reader says its quality is Good
-const GOOD_QUALITY = 'Good';
 // The reader reports quality just before or just after the image: pair them within this time
 const QUALITY_WINDOW_MS = 1500;
 const QUALITY_WAIT_MS = 400;
 
-// What to tell the person when the reader says the scan was poor
+// Friendly hints for the reader's quality codes (shown, never used to reject a scan)
 const QUALITY_HELP: Record<string, string> = {
-  NoImage: 'No finger detected. Place your finger on the reader.',
-  TooLight: 'Finger too light. Press a little firmer.',
-  PressureTooLight: 'Finger too light. Press a little firmer.',
-  TooDark: 'Pressing too hard. Ease off a little.',
-  PressureTooHard: 'Pressing too hard. Ease off a little.',
-  WetFingerprint: 'Finger is too wet. Dry it and try again.',
-  LowContrast: 'Scan is faint. Press firmly and keep still.',
-  NotEnoughFeatures: 'Scan is not clear. Cover the whole sensor with your finger.',
-  NotCentered: 'Center your finger on the sensor.',
-  TooHigh: 'Move your finger down a little.',
-  TooLow: 'Move your finger up a little.',
-  TooLeft: 'Move your finger to the right a little.',
-  TooRight: 'Move your finger to the left a little.',
-  TooSmall: 'Cover more of the sensor with your finger.',
-  TooShort: 'Keep your finger on the sensor a little longer.',
-  TooFast: 'Too fast. Place your finger and hold it still.',
-  TooSlow: 'Too slow. Place and lift your finger steadily.',
-  TooSkewed: 'Place your finger flat on the sensor.',
-  RotatedTooMuch: 'Place your finger straight on the sensor.',
-  FakeFinger: 'The reader did not accept this finger. Try again.',
+  noimage: 'No finger detected. Place your finger on the reader.',
+  toolight: 'Finger a bit light. Press a little firmer.',
+  pressuretoolight: 'Finger a bit light. Press a little firmer.',
+  toodark: 'Pressing hard. Ease off a little.',
+  pressuretoohard: 'Pressing hard. Ease off a little.',
+  wetfinger: 'Finger is wet. Dry it for a better scan.',
+  wetfingerprint: 'Finger is wet. Dry it for a better scan.',
+  lowcontrast: 'Scan is faint. Press firmly and keep still.',
+  notenoughfeatures: 'Scan is not very clear. Cover the whole sensor with your finger.',
+  notcentered: 'Center your finger on the sensor.',
+  toohigh: 'Move your finger down a little.',
+  toolow: 'Move your finger up a little.',
+  tooleft: 'Move your finger to the right a little.',
+  tooright: 'Move your finger to the left a little.',
+  toosmall: 'Cover more of the sensor with your finger.',
+  toofast: 'Too fast. Place your finger and hold it still.',
+  tooskewed: 'Place your finger flat on the sensor.',
+  rotatedtoomuch: 'Place your finger straight on the sensor.',
+  fakefinger: 'The reader was not sure about this finger.',
 };
 
-function qualityHelp(quality: string): string {
-  return QUALITY_HELP[quality] ?? 'The scan was not clear. Place your finger again.';
+function qualityHint(quality: string): string | null {
+  if (quality.toLowerCase() === 'good') return null;
+  return QUALITY_HELP[quality.replace(/[^a-z]/gi, '').toLowerCase()] ?? null;
 }
 
 interface DeviceEvent {
@@ -66,7 +68,7 @@ interface DeviceEvent {
 interface SamplesEvent {
   deviceUid: string;
   sampleFormat: number;
-  samples: string; // JSON string: array of base64url strings
+  samples: string | unknown[]; // normally a JSON string: array of base64url strings
 }
 interface QualityEvent {
   deviceUid: string;
@@ -110,6 +112,14 @@ export interface Capture {
   raw: string; // plain base64 PNG, for sending to the server
   quality: string;
   at: Date;
+}
+
+/** What the reader has reported so far: shown on screen so a problem can be located. */
+export interface ReaderDiagnostics {
+  images: number; // images received from the reader
+  qualityReports: number; // quality reports received
+  lastQuality: string | null;
+  lastError: string | null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -156,6 +166,23 @@ function loadScript(src: string): Promise<void> {
   });
 }
 
+/** Pull the plain base64 PNG out of whatever shape the agent sent the sample in. */
+function extractPng(samples: string | unknown[], toBase64: (v: string) => string): string | null {
+  const list: unknown = typeof samples === 'string' ? JSON.parse(samples) : samples;
+  if (!Array.isArray(list) || list.length === 0) return null;
+
+  const first: unknown = list[0];
+  let encoded: unknown = first;
+  if (first && typeof first === 'object') {
+    const obj = first as Record<string, unknown>;
+    encoded = obj.Data ?? obj.data;
+  }
+  if (typeof encoded !== 'string' || encoded === '') return null;
+
+  // base64url -> base64; also tolerate a value that already is plain base64
+  return toBase64(encoded);
+}
+
 /* ------------------------------------------------------------------ */
 /* Shared connection to the agent (one for the whole page)             */
 /* ------------------------------------------------------------------ */
@@ -166,6 +193,7 @@ interface Listener {
   onDeviceDisconnected?: (uid: string) => void;
   onSample?: (raw: string) => void;
   onQuality?: (quality: string) => void;
+  onError?: (message: string) => void;
 }
 
 class SdkError extends Error {}
@@ -174,6 +202,8 @@ const listeners = new Set<Listener>();
 let apiPromise: Promise<FingerprintApi> | null = null;
 let currentApi: FingerprintApi | null = null;
 let acquiring = false;
+// The reader found by the last search: scanning is started on it explicitly
+let readerUid: string | undefined;
 // Every start / stop / reconnect waits for the one before it
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -208,11 +238,15 @@ function getApi(): Promise<FingerprintApi> {
       api.onDeviceDisconnected = (e) => emit((l) => l.onDeviceDisconnected?.(e.deviceUid));
       api.onSamplesAcquired = (e) => {
         try {
-          const samples = JSON.parse(e.samples) as string[];
-          const raw = sdk.b64UrlTo64(samples[0]);
+          const raw = extractPng(e.samples, (v) => sdk.b64UrlTo64(v));
+          if (raw === null) {
+            emit((l) => l.onError?.('The reader sent an empty scan.'));
+            return;
+          }
           emit((l) => l.onSample?.(raw));
-        } catch {
-          // ignore a malformed sample, the next scan will replace it
+        } catch (err) {
+          console.error('Fingerprint: could not read the scan from the reader', err);
+          emit((l) => l.onError?.('The scan from the reader could not be read.'));
         }
       };
       api.onQualityReported = (e) => {
@@ -251,7 +285,9 @@ async function detectDevices(): Promise<string[] | null> {
   for (let i = 0; i < DETECT_ATTEMPTS; i++) {
     try {
       const api = await getApi();
-      return await withTimeout(api.enumerateDevices(), DETECT_TIMEOUT_MS);
+      const found = await withTimeout(api.enumerateDevices(), DETECT_TIMEOUT_MS);
+      readerUid = found[0];
+      return found;
     } catch (err) {
       if (err instanceof SdkError) throw err;
       await sleep(400);
@@ -275,9 +311,9 @@ function startReader(): Promise<void> {
     for (let i = 0; i < START_ATTEMPTS; i++) {
       try {
         // Always let go of the reader first, whoever was holding it
-        await withTimeout(api.stopAcquisition(), STOP_TIMEOUT_MS).catch(() => undefined);
+        await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
         await sleep(i === 0 ? 150 : 300 * i);
-        await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage), START_TIMEOUT_MS);
+        await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
         acquiring = true;
         return;
       } catch (err) {
@@ -294,7 +330,7 @@ function stopReader(): Promise<void> {
     const wasAcquiring = acquiring;
     acquiring = false;
     if (!api || !wasAcquiring) return;
-    await withTimeout(api.stopAcquisition(), STOP_TIMEOUT_MS).catch(() => undefined);
+    await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
   });
 }
 
@@ -302,13 +338,16 @@ function stopReader(): Promise<void> {
 /* Hook                                                                */
 /* ------------------------------------------------------------------ */
 
+const NO_DIAGNOSTICS: ReaderDiagnostics = { images: 0, qualityReports: 0, lastQuality: null, lastError: null };
+
 export function useFingerprintReader() {
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [devices, setDevices] = useState<string[]>([]);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [attempt, setAttempt] = useState(0);
-  // Why the last scan was not used (poor quality), shown so the person can fix it
-  const [rejection, setRejection] = useState<string | null>(null);
+  // A tip about the last scan (finger too light, off-centre...). It never blocks the scan.
+  const [hint, setHint] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<ReaderDiagnostics>(NO_DIAGNOSTICS);
   // How many times the connection was recovered automatically in a row
   const autoRecoveries = useRef(0);
   // Quality and image arrive as two events; these two refs pair them up
@@ -318,15 +357,11 @@ export function useFingerprintReader() {
   useEffect(() => {
     let cancelled = false;
 
-    // Only a good scan is kept. A poor one is dropped with a hint, and the reader keeps waiting for the next try.
+    // Every image from the reader is kept. The quality only decides which tip is shown.
     function decide(raw: string, quality: string | null) {
       if (cancelled) return;
-      if (quality !== null && quality !== GOOD_QUALITY) {
-        setRejection(qualityHelp(quality));
-        return;
-      }
-      setRejection(null);
-      const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: quality ?? GOOD_QUALITY, at: new Date() };
+      setHint(quality === null ? null : qualityHint(quality));
+      const next: Capture = { image: `data:image/png;base64,${raw}`, raw, quality: quality ?? 'Good', at: new Date() };
       setCaptures((prev) => [...prev, next]);
     }
 
@@ -345,6 +380,7 @@ export function useFingerprintReader() {
       },
       onDeviceConnected: (uid) => {
         if (cancelled) return;
+        readerUid = readerUid ?? uid;
         setDevices((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
         setStatus((prev) => (prev === 'capturing' ? prev : 'ready'));
       },
@@ -354,6 +390,7 @@ export function useFingerprintReader() {
       },
       onSample: (raw) => {
         if (cancelled) return;
+        setDiagnostics((d) => ({ ...d, images: d.images + 1, lastError: null }));
 
         // Quality was reported just before this image: decide now
         const q = recentQuality.current;
@@ -363,7 +400,7 @@ export function useFingerprintReader() {
           return;
         }
 
-        // Otherwise wait a moment for the quality report; if none comes, accept the image
+        // Otherwise wait a moment for the quality report; if none comes, keep the image anyway
         if (pendingSample.current) {
           clearTimeout(pendingSample.current.timer);
           decide(pendingSample.current.raw, null);
@@ -376,8 +413,9 @@ export function useFingerprintReader() {
       },
       onQuality: (quality) => {
         if (cancelled) return;
+        setDiagnostics((d) => ({ ...d, qualityReports: d.qualityReports + 1, lastQuality: quality }));
 
-        // Quality arrived after the image: decide for that image
+        // Quality arrived after the image: attach it to that image
         if (pendingSample.current) {
           clearTimeout(pendingSample.current.timer);
           const raw = pendingSample.current.raw;
@@ -388,7 +426,11 @@ export function useFingerprintReader() {
 
         // Quality arrived first: remember it for the image that follows
         recentQuality.current = { value: quality, at: Date.now() };
-        if (quality !== GOOD_QUALITY) setRejection(qualityHelp(quality));
+        setHint(qualityHint(quality));
+      },
+      onError: (message) => {
+        if (cancelled) return;
+        setDiagnostics((d) => ({ ...d, lastError: message }));
       },
     };
     listeners.add(listener);
@@ -428,7 +470,8 @@ export function useFingerprintReader() {
 
   const start = useCallback(async () => {
     setCaptures([]);
-    setRejection(null);
+    setHint(null);
+    setDiagnostics(NO_DIAGNOSTICS);
     try {
       await startReader();
       setStatus('capturing');
@@ -458,7 +501,8 @@ export function useFingerprintReader() {
     setStatus('loading');
     setDevices([]);
     setCaptures([]);
-    setRejection(null);
+    setHint(null);
+    setDiagnostics(NO_DIAGNOSTICS);
     setAttempt((n) => n + 1);
   }, []);
 
@@ -466,5 +510,5 @@ export function useFingerprintReader() {
   const effectiveStatus: ReaderStatus =
     (status === 'ready' || status === 'capturing') && devices.length === 0 ? 'no-device' : status;
 
-  return { status: effectiveStatus, devices, captures, rejection, start, stop, retry };
+  return { status: effectiveStatus, devices, captures, hint, diagnostics, start, stop, retry };
 }

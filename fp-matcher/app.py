@@ -11,6 +11,9 @@ Settings (environment variables):
                        Local testing only: ALLOW_NO_TOKEN=1 turns the check off.
   MIN_INLIERS          matched keypoints needed to accept a match (default 12; higher = stricter)
   MIN_MARGIN           the best person must beat the runner-up by this many keypoints (default 4)
+  RATIO                descriptor ratio test (default 0.85; lower = stricter)
+  DEBUG_DIR            when set, every probe image is saved there (probe_latest.png) so you can SEE what the
+                       reader sends. Leave unset in normal use.
   CACHE_SAMPLES        how many enrolled samples to keep analysed in memory (default 2000, ~100 KB each)
   PORT                 default 5000
   HOST                 default 127.0.0.1 (keep it that way; only Laravel should reach this service)
@@ -48,6 +51,8 @@ ALLOW_NO_TOKEN = os.environ.get("ALLOW_NO_TOKEN", "") == "1"
 MIN_INLIERS = int(os.environ.get("MIN_INLIERS", "12"))
 MIN_MARGIN = int(os.environ.get("MIN_MARGIN", "4"))
 CACHE_SAMPLES = int(os.environ.get("CACHE_SAMPLES", "2000"))
+RATIO = float(os.environ.get("RATIO", "0.85"))
+DEBUG_DIR = os.environ.get("DEBUG_DIR", "").strip()
 FULL_SCORE_INLIERS = 40  # this many inliers (or more) = score 100
 
 MAX_IMAGE_SIDE = int(os.environ.get("MAX_IMAGE_SIDE", "2000"))
@@ -68,7 +73,7 @@ _local = threading.local()
 
 def engines():
     if not hasattr(_local, "sift"):
-        _local.sift = cv2.SIFT_create(nfeatures=800)
+        _local.sift = cv2.SIFT_create(nfeatures=1500, contrastThreshold=0.01, edgeThreshold=20)
         _local.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         _local.matcher = cv2.BFMatcher(cv2.NORM_L2)
     return _local
@@ -194,7 +199,7 @@ def inliers(a, b):
 
     good = []
     for p in pairs:
-        if len(p) < 2 or p[0].distance >= 0.8 * p[1].distance:
+        if len(p) < 2 or p[0].distance >= RATIO * p[1].distance:
             continue
         ratio = sizes2[p[0].trainIdx] / max(sizes1[p[0].queryIdx], 1e-3)
         if 0.7 <= ratio <= 1.43:
@@ -216,7 +221,23 @@ def inliers(a, b):
     zoom = float(np.hypot(matrix[0, 0], matrix[1, 0]))
     if not 0.85 <= zoom <= 1.18:
         return 0
+    # a finger is never placed upside down or sideways on the same reader: refuse wild rotations
+    angle = abs(float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))))
+    if angle > 50:
+        return 0
     return int(mask.sum())
+
+
+def save_debug_probe(b64_png):
+    """Only when DEBUG_DIR is set: keep the last scan the reader sent, to look at it."""
+    if not DEBUG_DIR:
+        return
+    try:
+        os.makedirs(DEBUG_DIR, exist_ok=True)
+        with open(os.path.join(DEBUG_DIR, "probe_latest.png"), "wb") as fh:
+            fh.write(decode_b64(b64_png))
+    except Exception as exc:
+        log.warning("could not save debug probe: %s", exc)
 
 
 def authorized():
@@ -254,6 +275,7 @@ def identify():
     if not isinstance(candidates, list) or len(candidates) > MAX_CANDIDATES:
         return jsonify(error="too many candidates"), 422
 
+    save_debug_probe(body.get("probe", ""))
     probe = extract(body.get("probe", ""))
     if probe is None:
         return jsonify(error="probe image is not usable"), 422
