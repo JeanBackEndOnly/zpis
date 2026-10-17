@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pencil, Printer, RefreshCw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
@@ -6,7 +6,6 @@ import { attendanceStatusLabels, formatMinutes, formatTime } from '../../lib/att
 import { formatDate, rangeFor, currentMonth, type RangeKey } from '../../lib/dateRange';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
-import { printDtr } from '../../lib/printDtr';
 import { departmentService } from '../../services/admin/departmentService';
 import type { AttendanceUpdatePayload } from '../../services/hr/attendanceService';
 import type { Department } from '../../types/admin/organization';
@@ -21,6 +20,7 @@ import type {
 import AttendanceStatusBadge from '../admin/attendance/AttendanceStatusBadge';
 import Button from '../Button/Button';
 import AttendanceEditModal from './AttendanceEditModal';
+import DtrActions from './DtrActions';
 
 type View = 'logs' | 'dtr';
 
@@ -415,10 +415,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                     {formatDate(dtr.date_from)} – {formatDate(dtr.date_to)}
                   </p>
                 </div>
-                <Button variant="secondary" onClick={() => printDtr(dtr)} disabled={loading}>
-                  <Printer className="h-4 w-4" />
-                  Print DTR
-                </Button>
+                <DtrActions dtr={dtr} disabled={loading} />
               </div>
 
               <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">

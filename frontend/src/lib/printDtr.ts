@@ -1,10 +1,10 @@
-import type { Dtr } from '../types/attendance';
+import type { Dtr, DtrRow } from '../types/attendance';
 import { attendanceStatusLabels, formatMinutes, formatTime } from './attendance';
 import { fullName } from './leave';
 
 // Edit these two lines to change the heading of the printed form
-const ORG_NAME = 'Zamboanga Puericulture Center';
-const ORG_ADDRESS = 'Zamboanga City';
+export const ORG_NAME = 'Zamboanga Puericulture Center';
+export const ORG_ADDRESS = 'Zamboanga City';
 
 const escapeHtml = (value: string) =>
   value
@@ -13,14 +13,14 @@ const escapeHtml = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-const parseDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00`);
+export const parseDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00`);
 
 // "2026-10-01" -> "October 1, 2026"
 const longDate = (value: string) =>
   parseDate(value).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 // "2026-10-01" -> "Oct 01"
-const shortDate = (value: string) =>
+export const shortDate = (value: string) =>
   parseDate(value).toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
 
 // "2026-10-01" -> "October 2026"
@@ -28,7 +28,7 @@ const monthYear = (value: string) =>
   parseDate(value).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
 // "DELA CRUZ, Juan Santos Jr."
-function formalName(dtr: Dtr) {
+export function formalName(dtr: Dtr) {
   const u = dtr.employee.user;
   if (!u) return 'Unknown employee';
   const rest = [u.first_name, u.middle_name, u.suffix].filter(Boolean).join(' ');
@@ -36,7 +36,7 @@ function formalName(dtr: Dtr) {
 }
 
 // The period line: "For the month of October 2026" or "October 1, 2026 – October 15, 2026"
-function periodText(dtr: Dtr) {
+export function periodText(dtr: Dtr) {
   const from = dtr.date_from.slice(0, 10);
   const to = dtr.date_to.slice(0, 10);
   const lastOfMonth = new Date(parseDate(from).getFullYear(), parseDate(from).getMonth() + 1, 0);
@@ -48,6 +48,16 @@ function periodText(dtr: Dtr) {
   return wholeMonth ? `For the month of ${monthYear(from)}` : `${longDate(from)} – ${longDate(to)}`;
 }
 
+// The remarks column text of one DTR row (shared by print, PDF and CSV)
+export function rowRemarks(row: DtrRow) {
+  let remarks = '';
+  if (row.status) remarks = attendanceStatusLabels[row.status];
+  else if (row.day === 'Sat') remarks = 'Saturday';
+  else if (row.day === 'Sun') remarks = 'Sunday';
+  if (row.is_edited) remarks += remarks ? ' (edited)' : 'Edited';
+  return remarks;
+}
+
 function buildHtml(dtr: Dtr, logoUrl: string) {
   const t = dtr.totals;
   const printedOn = new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -55,10 +65,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
   const rows = dtr.rows
     .map((row) => {
       const weekend = row.day === 'Sat' || row.day === 'Sun';
-      let remarks = '';
-      if (row.status) remarks = attendanceStatusLabels[row.status];
-      else if (weekend) remarks = row.day === 'Sat' ? 'Saturday' : 'Sunday';
-      if (row.is_edited) remarks += remarks ? ' (edited)' : 'Edited';
+      const remarks = rowRemarks(row);
 
       return `
         <tr class="${weekend && !row.status ? 'off' : ''}">
