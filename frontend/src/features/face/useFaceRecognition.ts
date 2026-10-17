@@ -42,9 +42,24 @@ function loadFaceApi(): Promise<FaceApi> {
   return facePromise;
 }
 
-// Blink detection (eye aspect ratio): open eyes are about 0.3, a closed eye drops below 0.2
-const EAR_OPEN = 0.25;
-const EAR_CLOSED = 0.2;
+/**
+ * Blink liveness. Set VITE_FACE_LIVENESS=off in frontend/.env to skip the blink check
+ * (any other value, or leaving it out, keeps the blink check ON).
+ */
+export const LIVENESS_REQUIRED: boolean = String(import.meta.env.VITE_FACE_LIVENESS ?? 'on').toLowerCase() !== 'off';
+
+/*
+ * Blink detection (eye aspect ratio, "EAR").
+ * The EAR of an open eye differs a lot between people, cameras and distances (0.22 to 0.38),
+ * and the 68-point landmark model rarely makes a closed eye look "very" closed. So instead of fixed
+ * numbers, we learn each person's own open-eye EAR (the baseline) and count a blink when the EAR
+ * drops clearly below it and then comes back up.
+ */
+const CLOSE_RATIO = 0.82; // closed when EAR < baseline x 0.82
+const REOPEN_RATIO = 0.92; // open again when EAR >= baseline x 0.92
+const MIN_BASELINE = 0.2; // below this the eyes are probably already closed / not a usable reading
+const WARMUP_FRAMES = 3; // frames with open eyes needed to learn the baseline
+const LOST_FRAMES_RESET = 12; // forget everything after the face was gone this many frames in a row
 
 type Point = { x: number; y: number };
 
@@ -52,6 +67,8 @@ function eyeAspectRatio(eye: Point[]): number {
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
   return (dist(eye[1], eye[5]) + dist(eye[2], eye[4])) / (2 * dist(eye[0], eye[3]));
 }
+
+const nextTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function cameraErrorMessage(err: unknown): string {
   const name = err instanceof DOMException ? err.name : '';
@@ -118,39 +135,67 @@ export function useFaceRecognition() {
   /**
    * Liveness check for the kiosk: wait for the person to blink once, then return the face as 128 numbers.
    * A photo held up to the camera never blinks, so it times out and returns null.
+   * If VITE_FACE_LIVENESS=off, no blink is needed and the face is captured right away.
    * (This runs in the browser, so it protects against a photo shown to the kiosk camera.
    * Protection against someone calling the API directly is the kiosk key and the IP allow-list on the server.)
    */
   const captureLiveDescriptor = useCallback(
-    async (timeoutMs = 6000): Promise<number[] | null> => {
+    async (timeoutMs = 10000): Promise<number[] | null> => {
       const video = videoRef.current;
       if (!video || video.readyState < 2) return null;
+      if (!LIVENESS_REQUIRED) return await captureDescriptor();
+
       const faceapi = await loadFaceApi();
-      const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+      // A smaller input makes each check faster, so a quick blink is not missed
+      const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 });
       const deadline = Date.now() + timeoutMs;
+
+      let baseline = 0; // this person's open-eye EAR
       let openFrames = 0;
       let closed = false;
+      let lostFrames = 0;
 
       while (Date.now() < deadline) {
         if (!videoRef.current || !streamRef.current) return null; // camera was stopped
         const found = await faceapi.detectSingleFace(video, options).withFaceLandmarks();
 
         if (!found) {
-          openFrames = 0;
-          closed = false;
+          // A face can disappear for a moment while blinking or moving; only start over after a while
+          lostFrames += 1;
+          if (lostFrames >= LOST_FRAMES_RESET) {
+            baseline = 0;
+            openFrames = 0;
+            closed = false;
+          }
         } else {
+          lostFrames = 0;
           const ear =
             (eyeAspectRatio(found.landmarks.getLeftEye()) + eyeAspectRatio(found.landmarks.getRightEye())) / 2;
 
-          if (ear >= EAR_OPEN) {
-            if (closed) return await captureDescriptor(); // eyes closed, then open again = one blink
-            openFrames += 1;
-          } else if (ear < EAR_CLOSED && openFrames >= 2) {
-            closed = true;
+          if (Number.isFinite(ear)) {
+            if (!closed) {
+              // Learn the open-eye level: jump up fast, drift down slowly
+              baseline = baseline === 0 ? ear : ear > baseline ? baseline * 0.6 + ear * 0.4 : baseline * 0.97 + ear * 0.03;
+              if (ear >= baseline * REOPEN_RATIO) openFrames += 1;
+            }
+
+            if (openFrames >= WARMUP_FRAMES && baseline >= MIN_BASELINE) {
+              if (!closed && ear < baseline * CLOSE_RATIO) {
+                closed = true; // eyes just closed
+              } else if (closed && ear >= baseline * REOPEN_RATIO) {
+                // eyes closed, then open again = one blink. Read the face (try a few times if a frame fails).
+                for (let i = 0; i < 3; i += 1) {
+                  const descriptor = await captureDescriptor();
+                  if (descriptor) return descriptor;
+                }
+                closed = false;
+                openFrames = 0;
+              }
+            }
           }
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await nextTick();
       }
 
       return null;

@@ -1,6 +1,6 @@
 import { ScanFace } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useFaceRecognition } from '../../features/face/useFaceRecognition';
+import { LIVENESS_REQUIRED, useFaceRecognition } from '../../features/face/useFaceRecognition';
 import Button from '../Button/Button';
 import ScanSteps, { type ScanStep, type StepState } from './ScanSteps';
 
@@ -67,10 +67,10 @@ export default function FaceScanner({
       } catch {
         // could not read this frame, try the next one
       }
-      timer = setTimeout(() => void look(), 300);
+      timer = setTimeout(() => void look(), 50);
     };
 
-    timer = setTimeout(() => void look(), 300);
+    timer = setTimeout(() => void look(), 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -130,7 +130,9 @@ export default function FaceScanner({
       : done
         ? 'Verifying...'
         : status === 'ready'
-          ? 'Look at the camera and blink once'
+          ? LIVENESS_REQUIRED
+            ? 'Look at the camera and blink once'
+            : 'Look at the camera'
           : status === 'loading'
             ? 'Starting the camera...'
             : 'Camera is off';

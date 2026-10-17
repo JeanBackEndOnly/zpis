@@ -48,7 +48,7 @@ export default function FingerprintScanner({
   autoStart = true,
   onCapture,
 }: Props) {
-  const { status, agentDetail, devices, captures, hint, diagnostics, start } = useFingerprintReader();
+  const { status, agentDetail, devices, captures, hint, diagnostics, start } = useFingerprintReader({ acceptFirst: onCapture !== undefined });
   const autoStarted = useRef(false);
   const captureSent = useRef(false);
 

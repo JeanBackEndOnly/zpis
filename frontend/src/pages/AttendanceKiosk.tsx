@@ -1,9 +1,10 @@
-import { AlertCircle, CheckCircle2, Fingerprint, Info, LogIn, LogOut, ScanFace } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Fingerprint, Info, LogIn, LogOut, RefreshCw, ScanFace } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import Button from '../components/Button/Button';
 import FaceScanner from '../components/biometrics/FaceScanner';
 import FingerprintScanner from '../components/biometrics/FingerprintScanner';
+import { resetFingerprintReader } from '../features/fingerprint/useFingerprintReader';
 import { getErrorMessage } from '../lib/getErrorMessage';
 import { attendanceService, isKioskKeyRequired, kioskKey } from '../services/attendanceService';
 import type { ApiResponse } from '../types/api';
@@ -44,7 +45,7 @@ const statusStyles: Record<AttendanceStatus, string> = {
 // How long a result stays on screen before the kiosk is ready for the next person
 const NOTICE_MS = 10000;
 // After a failed scan, wait a moment before the scanner is ready again
-const RETRY_MS = 2500;
+const RETRY_MS = 1500;
 
 function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice {
   if (!data.matched || !data.employee) {
@@ -155,6 +156,7 @@ const modeButtons: {
  * - Single-purpose on purpose: no link to the sign-in page. Open it directly at /attendance.
  * - Results and the access-key prompt appear on top of the scan area, so the layout never grows.
  * - Sizes scale with the screen height (vh) so nothing looks zoomed in or overflows.
+ * - The Refresh button reconnects the fingerprint reader and restarts the camera.
  */
 export default function AttendanceKiosk() {
   const now = useClock();
@@ -166,6 +168,7 @@ export default function AttendanceKiosk() {
   const [scannerKey, setScannerKey] = useState(0);
   const [needKey, setNeedKey] = useState(false);
   const [keyInput, setKeyInput] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clear the result after a while
@@ -187,6 +190,23 @@ export default function AttendanceKiosk() {
     setNotice(null);
     setMode(next);
     setScannerKey((k) => k + 1);
+  }
+
+  // Refresh button: forget the last result, reconnect the fingerprint reader and restart the camera
+  async function refreshKiosk() {
+    if (refreshing) return;
+    setRefreshing(true);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    setNotice(null);
+    setNeedKey(false);
+    setBusy(false);
+    try {
+      await resetFingerprintReader();
+    } catch {
+      /* the scanner reconnects by itself anyway */
+    }
+    setScannerKey((k) => k + 1);
+    setRefreshing(false);
   }
 
   function changeTab(next: TabId) {
@@ -278,11 +298,23 @@ export default function AttendanceKiosk() {
       {/* Attendance card */}
       <main className="flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6 lg:p-8">
         <div className="flex h-full max-h-[40rem] w-full max-w-xl flex-col rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="shrink-0">
-            <h1 className="text-lg font-semibold tracking-tight text-gray-900 sm:text-xl">Attendance</h1>
-            <p className="mt-0.5 hidden text-sm text-gray-500 sm:block">
-              Choose Check-In or Check-Out, then verify your identity.
-            </p>
+          <div className="flex shrink-0 items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold tracking-tight text-gray-900 sm:text-xl">Attendance</h1>
+              <p className="mt-0.5 hidden text-sm text-gray-500 sm:block">
+                Choose Check-In or Check-Out, then verify your identity.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={() => void refreshKiosk()}
+              disabled={refreshing}
+              aria-label="Refresh the scanner"
+              title="Refresh the scanner"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? 'Refreshing...' : 'Refresh'}
+            </Button>
           </div>
 
           {/* Step 1: what do you want to do? */}

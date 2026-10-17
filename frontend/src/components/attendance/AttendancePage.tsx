@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pencil, Printer, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Printer, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
@@ -132,6 +132,16 @@ function Logs({ service }: { service: AttendanceViewService }) {
             </span>
           </button>
         ))}
+        <Button
+          variant="secondary"
+          className="ml-auto"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Refresh attendance logs"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 gap-3 border-b border-gray-100 p-4 sm:grid-cols-2 lg:grid-cols-3">
