@@ -7,12 +7,14 @@ import Button from '../../components/Button/Button';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
 import { getErrorMessage } from '../../lib/getErrorMessage';
-import { hrAccountService } from '../../services/hr/accountService';
+import { hrEmployeeProfileListService } from '../../services/hr/employeeProfileListService';
 import type { Employee } from '../../types/admin/employee';
 import type { PaginatedResponse } from '../../types/api';
 
-// HR manages the profiles of these roles only (never Admin or HR)
+// HR manages the employee profile of every role, Admin and HR included
 const roleOptions = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'hr', label: 'HR' },
   { value: 'payroll', label: 'Payroll' },
   { value: 'head', label: 'Head' },
   { value: 'employee', label: 'Employee' },
@@ -39,7 +41,7 @@ export default function EmployeeProfiles() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await hrAccountService.list({ page, ...filters });
+      const res = await hrEmployeeProfileListService.list({ page, ...filters });
       setData(res.data);
     } catch (err) {
       toast.error(getErrorMessage(err));

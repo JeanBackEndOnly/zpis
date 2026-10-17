@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Log;
  * Employee Profile -> Biometrics tab (enroll / re-enroll / revoke)
  * and the Biometric Verify page (identify who a fingerprint or face belongs to).
  *
- * HR can enroll, re-enroll and revoke the biometrics of Employee, Head and Payroll
- * accounts only (UserPolicy), and can identify any enrolled fingerprint or face.
+ * HR can enroll, re-enroll and revoke the biometrics of every role (it is a tab of the
+ * employee profile: UserPolicy::viewProfile / updateProfile), and can identify any enrolled fingerprint or face.
  *
  * The raw biometric data is never returned by any endpoint here.
  */
@@ -46,7 +46,7 @@ class BiomentricController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('view', $user);
+            $this->authorize('viewProfile', $user);
 
             return $this->statusResponse($user, 'Biometric status retrieved successfully.');
         } catch (AuthorizationException $e) {
@@ -63,7 +63,7 @@ class BiomentricController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             $this->enroll($request, $user, 'fingerprint', [
                 'format' => 'png',
@@ -85,7 +85,7 @@ class BiomentricController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             $descriptors = array_map(
                 fn (array $d) => array_map('floatval', array_values($d)),
@@ -109,7 +109,7 @@ class BiomentricController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             $columns = self::COLUMNS[$type] ?? null;
             if ($columns === null) {

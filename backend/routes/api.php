@@ -385,8 +385,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->parameters(['employee-schedules' => 'employee_schedule'])
                 ->only(['index', 'store', 'show', 'update', 'destroy']);
 
-            // Employee 201 profile: create, view, update (audit logged), archive.
+            // Employee profile of EVERY role (Admin and HR included): list, view, update (audit logged), archive.
             // The audit log view hides admin activity.
+            Route::get('employees', [EmployeeProfileControllerHr::class, 'index'])->name('employees.index'); // <-- NEW
+
             Route::prefix('employees/{user}')
                 ->whereNumber('user')
                 ->name('employees.')

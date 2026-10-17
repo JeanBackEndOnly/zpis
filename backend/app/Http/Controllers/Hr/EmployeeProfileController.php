@@ -24,8 +24,10 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * HR: employee profile (personal info, employment details + salary, leave credits).
- * HR can view, update (audit logged) and archive the profiles of Employee, Head and
- * Payroll accounts. Admin and HR accounts are out of reach (UserPolicy).
+ * HR can view, update (audit logged) and archive the profile of every role: Admin, HR,
+ * Payroll, Head and Employee (UserPolicy::viewProfile / updateProfile). The employment
+ * information of Admin and HR staff must be kept in the HRIS too. Account management
+ * (Hr\UsersController) is still limited to Employee, Head and Payroll.
  */
 class EmployeeProfileController extends Controller
 {
@@ -35,6 +37,44 @@ class EmployeeProfileController extends Controller
     private const AUDIT_MODULE = 'employee_profile';
 
     /**
+     * List for the Employee Profiles page: every role, including Admin and HR.
+     * GET /hr/employees?search=&user_role=&status=&page=
+     */
+    public function index(Request $request): JsonResponse
+    {
+        try {
+            $this->authorize('manage', EmployeeInformation::class);
+            $this->authorize('viewAny', User::class);
+
+            $users = User::query()
+                ->when($request->filled('user_role'), fn ($q) => $q->where('user_role', $request->user_role))
+                ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    $search = '%' . $request->search . '%';
+                    $query->where(function ($q) use ($search) {
+                        $q->where('first_name', 'like', $search)
+                            ->orWhere('middle_name', 'like', $search)
+                            ->orWhere('last_name', 'like', $search)
+                            ->orWhere('email', 'like', $search);
+                    });
+                })
+                ->orderBy('last_name')
+                ->orderBy('first_name')
+                ->paginate($request->integer('per_page', 10));
+
+            return response()->json([
+                'status' => 1,
+                'message' => 'Employee profiles retrieved successfully.',
+                'data' => $users,
+            ], 200);
+        } catch (AuthorizationException $e) {
+            return $this->forbidden();
+        } catch (\Throwable $e) {
+            return $this->serverError($e);
+        }
+    }
+
+    /**
      * Load the whole profile page in one request:
      * personal info + employment details (with salary) + leave credits.
      */
@@ -42,7 +82,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('view', $user);
+            $this->authorize('viewProfile', $user);
 
             return $this->profileResponse($user, 'Employee profile retrieved successfully.');
         } catch (AuthorizationException $e) {
@@ -59,7 +99,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             DB::transaction(function () use ($request, $user) {
                 $user->fill($request->validated());
@@ -91,7 +131,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             if ($this->hasArchivedEmployeeRecord($user)) {
                 return $this->archivedRecord();
@@ -147,7 +187,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             if ($this->hasArchivedEmployeeRecord($user)) {
                 return $this->archivedRecord();
@@ -209,7 +249,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('update', $user);
+            $this->authorize('updateProfile', $user);
 
             $employee = $user->employee_information;
 
@@ -264,7 +304,7 @@ class EmployeeProfileController extends Controller
     {
         try {
             $this->authorize('manage', EmployeeInformation::class);
-            $this->authorize('view', $user);
+            $this->authorize('viewProfile', $user);
 
             $employeeId = EmployeeInformation::withTrashed()->where('user_id', $user->id)->value('id');
 

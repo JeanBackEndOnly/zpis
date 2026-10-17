@@ -42,6 +42,25 @@ class UserPolicy
     }
 
     /**
+     * Employee profile (personal info, employment details, leave credits, biometrics).
+     * Admin and HR can view the profile of ANY role, including Admin and HR, because the
+     * profile holds the employment information HRIS must keep. This is separate from
+     * view(), which still limits HR's account management to Employee, Head and Payroll.
+     */
+    public function viewProfile(User $user, User $model): bool
+    {
+        return $user->hasRole(User::ROLE_ADMIN, User::ROLE_HR);
+    }
+
+    /**
+     * Same rule as viewProfile: HR can update the profile of any role.
+     */
+    public function updateProfile(User $user, User $model): bool
+    {
+        return $this->viewProfile($user, $model);
+    }
+
+    /**
      * Only admin can archive accounts, and never their own.
      */
     public function archive(User $user, User $model): bool
