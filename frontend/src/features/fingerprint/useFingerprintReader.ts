@@ -6,23 +6,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * the DigitalPersona WebSdk. A browser cannot read a USB fingerprint reader
  * directly, so that agent must be running on the PC.
  *
- * Everything recovers BY ITSELF, nobody has to press Retry / Restart:
- *   - one shared connection is used by every screen,
+ * Everything recovers BY ITSELF, nobody has to reload the page or press Retry:
+ *   - one shared connection is used by every screen (Enroll, Biometric Verify, Kiosk),
  *   - start / stop / refresh / reset run one after another through a queue,
- *   - the reader is kept running when a scanner screen closes (Check-In then Check-Out
- *     reuses it, so the next person can scan at once) and is released only after a long idle time,
- *   - a screen that opens while the reader is already running CHECKS that the old session is still
- *     alive and restarts it for real (an old session can die without any error),
- *   - a WATCHDOG quietly restarts the reader session when it has been silent for a while
- *     (a session can die without any error), after checking the agent still answers,
- *   - a failed start, a lost agent, a missing reader or a failed download of the SDK
- *     are all retried automatically, with no limit, every few seconds,
- *   - the reader is restarted when it is plugged back in or when the tab becomes visible again,
- *   - only one start can run at a time (double clicks are ignored),
- *   - the reader's quality opinion is only a hint, except that clearly bad scans are skipped
- *     (up to 2 in a row on the kiosk, up to 6 in a row at enrollment, then the next one is kept
- *     so the reader never looks dead).
- *     On the kiosk (acceptFirst) only an EMPTY sensor is skipped: the first real finger scan is used.
+ *   - the reader is KEPT RUNNING between screens and between scans: opening a screen or
+ *     retrying after a failed match does NOT stop/start the reader, so a finger is read at once,
+ *   - the reader is only restarted when its session has been silent for a long time (a session
+ *     can die without any error). Never every few seconds, so no finger is missed,
+ *   - a light health check (does the helper still answer?) runs in the background; if it fails
+ *     twice the connection is rebuilt (the reader is stopped properly first),
+ *   - a failed start, a lost agent, a missing reader or a failed SDK download are retried
+ *     automatically, with no limit,
+ *   - the reader is restarted when it is plugged back in,
+ *   - the kiosk skips clearly bad scans (up to 2 in a row), enrollment skips up to 6 in a row.
  */
 
 // The SDK is loaded from YOUR OWN server first (frontend/public/vendor), then from CDNs as a fallback.
@@ -49,13 +45,14 @@ const STOP_TIMEOUT_MS = 1500;
 const SETTLE_MS = 500;
 // When no scanner screen is open, the reader is released after this time
 const IDLE_STOP_MS = 5 * 60 * 1000;
-// Watchdog: if the reader has shown no activity for this long, its session is restarted quietly.
-// (A kiosk is silent between people, and a restart is a moment where a finger would be missed,
-// so this is not too short either.)
-const IDLE_REFRESH_MS = 20000;
+// A reader session that has shown NO activity for this long is restarted quietly.
+// (Long on purpose: every restart is a moment where a finger would be missed.)
+const STALE_SESSION_MS = 3 * 60 * 1000;
 // Short pause used by that quiet restart
 const REFRESH_SETTLE_MS = 200;
-const WATCHDOG_TICK_MS = 2000;
+const WATCHDOG_TICK_MS = 5000;
+// Light background check that the helper still answers (does not touch the reader)
+const HEALTH_PING_MS = 15000;
 // Automatic retry delays for the error states
 const RETRY_NO_DEVICE_MS = 3000;
 const RETRY_OTHER_MS = 5000;
@@ -64,8 +61,9 @@ const RETRY_BACKOFF_STEP_MS = 3000;
 const RETRY_MAX_MS = 30000;
 // The reader reports quality just before or just after the image: pair them within this time
 const QUALITY_WINDOW_MS = 1500;
-const QUALITY_WAIT_MS = 150;
-// How many clearly bad scans in a row are skipped before one is accepted anyway
+// How long to wait for a quality report that comes after the image (kept short: faster reading)
+const QUALITY_WAIT_MS = 100;
+// How many clearly bad scans in a row are skipped on the kiosk before one is accepted anyway
 const MAX_SKIPPED_BAD = 2;
 // Enrollment is stricter: a poor scan saved at enrollment hurts every later match, so more are rejected
 const MAX_SKIPPED_BAD_ENROLL = 6;
@@ -93,7 +91,7 @@ const QUALITY_HELP: Record<string, string> = {
   fakefinger: 'The reader was not sure about this finger.',
 };
 
-// Scans with these qualities are clearly unusable: a few in a row are skipped
+// Enrollment: scans with these qualities are clearly unusable, a few in a row are skipped
 const BAD_QUALITY = new Set([
   'noimage',
   'toolight',
@@ -104,8 +102,16 @@ const BAD_QUALITY = new Set([
   'toofast',
 ]);
 
-// Kiosk: only a scan of an empty sensor is skipped. Anything else is sent to the server to be matched.
-const EMPTY_ONLY = new Set(['noimage']);
+// Kiosk: clearly unusable scans are skipped too (a poor scan only fails to match and wastes seconds),
+// but never more than MAX_SKIPPED_BAD in a row, so the reader never looks dead.
+const KIOSK_BAD_QUALITY = new Set([
+  'noimage',
+  'toolight',
+  'pressuretoolight',
+  'toosmall',
+  'notenoughfeatures',
+  'lowcontrast',
+]);
 
 function qualityKey(quality: string): string {
   return quality.replace(/[^a-z]/gi, '').toLowerCase();
@@ -333,11 +339,10 @@ let readerUid: string | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 // The start that is running now (a second start joins it instead of cancelling it)
 let startInFlight: Promise<void> | null = null;
-// True while the watchdog is restarting the reader session
+// True while the reader session is being restarted quietly
 let refreshing = false;
 // Last time the reader did anything (started, sent a scan or a quality report)
 let lastActivityAt = Date.now();
-let lastStartAt = 0;
 // How many scanner screens are open, and the timer that releases the reader when none is
 let mountedCount = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -498,14 +503,13 @@ function startReader(fresh: boolean): Promise<void> {
     const sdk = window.Fingerprint;
     if (!sdk) throw new SdkError('sdk missing');
 
-    if (acquiring && !fresh) return; // already running
+    if (acquiring && !fresh) return; // already running: nothing to do, a finger is read at once
 
     // Fast path: nobody is holding the reader, so just start it (no stop, no waiting)
     if (!fresh) {
       try {
         await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
         acquiring = true;
-        lastStartAt = Date.now();
         lastActivityAt = Date.now();
         return;
       } catch {
@@ -521,7 +525,6 @@ function startReader(fresh: boolean): Promise<void> {
         await sleep(i === 0 ? SETTLE_MS : 300 * (i + 1));
         await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
         acquiring = true;
-        lastStartAt = Date.now();
         lastActivityAt = Date.now();
         return;
       } catch (err) {
@@ -550,8 +553,9 @@ function stopReader(): Promise<void> {
 }
 
 /**
- * Watchdog action: restart the reader session quietly (the reader can go silent without any error).
- * First checks the agent still answers; if anything fails the screens are told so they rebuild the connection.
+ * Quiet restart of a reader session that has been silent for a very long time
+ * (a session can die without any error). First checks the agent still answers;
+ * if anything fails the screens are told so they rebuild the connection.
  */
 async function refreshReader(): Promise<void> {
   if (refreshing || startInFlight || !acquiring) return;
@@ -570,7 +574,6 @@ async function refreshReader(): Promise<void> {
       await sleep(REFRESH_SETTLE_MS);
       await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
       acquiring = true;
-      lastStartAt = Date.now();
       lastActivityAt = Date.now();
     });
   } catch {
@@ -580,7 +583,7 @@ async function refreshReader(): Promise<void> {
   }
 }
 
-/** When the last scanner screen closes, release the reader after a few idle seconds. */
+/** When the last scanner screen closes, release the reader after a long idle time. */
 function scheduleIdleStop() {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
@@ -605,7 +608,7 @@ if (typeof window !== 'undefined') {
 const NO_DIAGNOSTICS: ReaderDiagnostics = { images: 0, qualityReports: 0, lastQuality: null, lastError: null };
 
 export interface ReaderOptions {
-  /** Kiosk: use the first real finger scan (only an empty sensor is skipped). */
+  /** Kiosk: skip only a few clearly bad scans in a row, then use the next one. */
   acceptFirst?: boolean;
 }
 
@@ -628,12 +631,14 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
   const [diagnostics, setDiagnostics] = useState<ReaderDiagnostics>(NO_DIAGNOSTICS);
   // How many automatic recoveries happened in a row (used to wait a little longer each time)
   const autoRecoveries = useRef(0);
+  // True while a recovery is running, so repeated failure events do not start several of them
+  const recovering = useRef(false);
   // Quality and image arrive as two events; these two refs pair them up
   const recentQuality = useRef<{ value: string; at: number } | null>(null);
   const pendingSample = useRef<{ raw: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   // How many clearly bad scans in a row were skipped
   const badStreak = useRef(0);
-  // The latest status, for the watchdog timer
+  // The latest status, for the timers
   const statusRef = useRef<ReaderStatus>('loading');
 
   useEffect(() => {
@@ -650,7 +655,7 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
       if (cancelled) return;
 
       const kiosk = acceptFirstRef.current;
-      const skipSet = kiosk ? EMPTY_ONLY : BAD_QUALITY;
+      const skipSet = kiosk ? KIOSK_BAD_QUALITY : BAD_QUALITY;
       const maxSkips = kiosk ? MAX_SKIPPED_BAD : MAX_SKIPPED_BAD_ENROLL;
       if (quality !== null && skipSet.has(qualityKey(quality)) && badStreak.current < maxSkips) {
         badStreak.current += 1;
@@ -666,13 +671,17 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
       setCaptures((prev) => [...prev, next]);
     }
 
-    // Rebuild the connection by itself (agent lost, reader session failed...)
+    // Rebuild the connection by itself (agent lost, reader session failed...).
+    // The reader is stopped properly on the old connection first, so the new one is never blocked by it.
     function recover() {
-      if (cancelled) return;
-      resetApi();
+      if (cancelled || recovering.current) return;
+      recovering.current = true;
       autoRecoveries.current += 1;
       setStatus('loading');
-      setAttempt((n) => n + 1);
+      void hardReset().finally(() => {
+        recovering.current = false;
+        if (!cancelled) setAttempt((n) => n + 1);
+      });
     }
 
     const listener: Listener = {
@@ -682,9 +691,8 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
         if (cancelled) return;
         readerUid = readerUid ?? uid;
         setDevices((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
+        // A reader that is capturing is left alone (no restart)
         setStatus((prev) => (prev === 'capturing' || prev === 'starting' ? prev : 'ready'));
-        // A reader that is capturing should not be disturbed, unless it was only just plugged back in
-        if (statusRef.current === 'capturing' && Date.now() - lastStartAt > 3000) void refreshReader();
       },
       onDeviceDisconnected: (uid) => {
         if (cancelled) return;
@@ -742,17 +750,19 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     listeners.add(listener);
 
     async function init() {
-      // The reader was running for the previous screen (Check-In then Check-Out).
-      // BUT the old session may have died silently, so it is checked, and always restarted for real.
+      // The reader is already running (previous screen, or the kiosk scanning again after a failed match).
+      // It is REUSED as it is: no stop, no restart, so a finger is read at once.
+      // Only a session that has been silent for a very long time is restarted before use.
       if (acquiring && currentApi && readerUid) {
         const alive = await sessionAlive();
         if (cancelled) return;
 
         if (alive) {
-          // Stop the old session so start() opens a brand new one (never trust the old "running" flag)
-          await stopReader();
-          await sleep(REFRESH_SETTLE_MS);
-          if (cancelled) return;
+          if (Date.now() - lastActivityAt > STALE_SESSION_MS) {
+            await stopReader();
+            await sleep(REFRESH_SETTLE_MS);
+            if (cancelled) return;
+          }
           setAgentDetail(null);
           setDevices(readerUid ? [readerUid] : []);
           setStatus('ready');
@@ -760,8 +770,9 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
           return;
         }
 
-        // The helper does not answer: throw the dead connection away and search again below
-        resetApi();
+        // The helper does not answer: throw the dead connection away (reader stopped first) and search again below
+        await hardReset();
+        if (cancelled) return;
       }
 
       try {
@@ -807,8 +818,8 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
       if (pendingSample.current) clearTimeout(pendingSample.current.timer);
       pendingSample.current = null;
       recentQuality.current = null;
-      // Do NOT stop the reader now: the next screen (Check-Out after Check-In) reuses it.
-      // It is released after a few idle seconds if no scanner screen opens.
+      // Do NOT stop the reader now: the next screen (Enroll, Verify, Check-In, Check-Out...) reuses it.
+      // It is released after a long idle time if no scanner screen opens.
       mountedCount = Math.max(0, mountedCount - 1);
       if (mountedCount === 0) scheduleIdleStop();
     };
@@ -824,7 +835,7 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     statusRef.current = effectiveStatus;
   });
 
-  // Error states are retried by themselves: nobody has to press anything
+  // Error states are retried by themselves: nobody has to press anything or reload the page
   useEffect(() => {
     if (effectiveStatus !== 'no-agent' && effectiveStatus !== 'no-device' && effectiveStatus !== 'sdk-error') return;
     // Retries get slower the longer the problem lasts, so a broken helper is not hammered
@@ -834,32 +845,52 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
         : Math.min(RETRY_OTHER_MS + autoRecoveries.current * RETRY_BACKOFF_STEP_MS, RETRY_MAX_MS);
     const timer = setTimeout(() => {
       autoRecoveries.current += 1;
-      // The screen keeps showing the real problem while the new try runs (no flip back to "Connecting...").
-      // Nothing to reset here: when the helper is broken no SDK connection exists, because it is checked first.
       setAttempt((n) => n + 1);
     }, delay);
     return () => clearTimeout(timer);
   }, [effectiveStatus, settled]);
 
-  // Watchdog: a reader that has been silent for a while gets its session restarted quietly
+  // Background checks. They never restart a reader that is working:
+  //  1. every few seconds: has the session been silent for a VERY long time? then restart it quietly,
+  //  2. every 15 s: does the helper still answer? (light check, the reader is not touched).
+  //     Two failures in a row rebuild the connection.
   useEffect(() => {
-    const timer = setInterval(() => {
+    const tick = setInterval(() => {
       if (statusRef.current !== 'capturing') return;
-      if (Date.now() - lastActivityAt < IDLE_REFRESH_MS) return;
+      if (Date.now() - lastActivityAt < STALE_SESSION_MS) return;
       void refreshReader();
     }, WATCHDOG_TICK_MS);
 
-    // Coming back to this tab: the session may have gone stale meanwhile
+    let pingFails = 0;
+    const ping = setInterval(() => {
+      if (statusRef.current !== 'capturing' || refreshing || startInFlight || !currentApi) return;
+      const api = currentApi;
+      withTimeout(api.enumerateDevices(), PING_TIMEOUT_MS).then(
+        () => {
+          pingFails = 0;
+        },
+        () => {
+          pingFails += 1;
+          if (pingFails >= 2) {
+            pingFails = 0;
+            emit((l) => l.onRefreshFailed?.());
+          }
+        },
+      );
+    }, HEALTH_PING_MS);
+
+    // Coming back to this tab after a long time: the session may have gone stale meanwhile
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       if (statusRef.current !== 'capturing') return;
-      if (Date.now() - lastActivityAt < 3000) return;
+      if (Date.now() - lastActivityAt < STALE_SESSION_MS) return;
       void refreshReader();
     };
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      clearInterval(timer);
+      clearInterval(tick);
+      clearInterval(ping);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
