@@ -11,8 +11,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   - start / stop / refresh / reset run one after another through a queue,
  *   - the reader is KEPT RUNNING between screens and between scans: opening a screen or
  *     retrying after a failed match does NOT stop/start the reader, so a finger is read at once,
- *   - the reader is only restarted when its session has been silent for a long time (a session
- *     can die without any error). Never every few seconds, so no finger is missed,
+ *   - a session that has been idle is NOT trusted (it can die without any error): a screen that opens on
+ *     an idle session re-arms it first (about half a second), and a screen that just sits there has it
+ *     restarted quietly after STALE_SESSION_MS of silence. The agent's own "stopped" event restarts it at once,
  *   - a light health check (does the helper still answer?) runs in the background; if it fails
  *     twice the connection is rebuilt (the reader is stopped properly first),
  *   - a failed start, a lost agent, a missing reader or a failed SDK download are retried
@@ -47,9 +48,14 @@ const SETTLE_MS = 500;
 const IDLE_STOP_MS = 5 * 60 * 1000;
 // A reader session that has shown NO activity for this long is restarted quietly.
 // (Long on purpose: every restart is a moment where a finger would be missed.)
-const STALE_SESSION_MS = 3 * 60 * 1000;
-// Short pause used by that quiet restart
-const REFRESH_SETTLE_MS = 200;
+const STALE_SESSION_MS = 30 * 1000;
+// A screen that opens finds the reader session idle for longer than this: the session is re-armed first.
+// (A session that nobody used for a while can be dead without any error, so it is not trusted.)
+const REARM_IDLE_MS = 8 * 1000;
+// Short pause used by the quiet restart / re-arm
+const REFRESH_SETTLE_MS = 300;
+// A 'stopped' event this soon after WE stopped the reader is expected, not a lost session
+const OWN_STOP_GRACE_MS = 2500;
 const WATCHDOG_TICK_MS = 5000;
 // Light background check that the helper still answers (does not touch the reader)
 const HEALTH_PING_MS = 15000;
@@ -141,6 +147,10 @@ interface FingerprintApi {
   onCommunicationFailed?: () => void;
   onSamplesAcquired?: (e: SamplesEvent) => void;
   onQualityReported?: (e: QualityEvent) => void;
+  onAcquisitionStopped?: (e: DeviceEvent) => void;
+  onErrorOccurred?: (e: { deviceUid: string; error: number }) => void;
+  /** Not in the typings, but the SDK keeps its socket here: closing it lets the agent free the reader. */
+  webChannel?: { disconnect?: () => void };
   enumerateDevices(): Promise<string[]>;
   startAcquisition(sampleFormat: number, deviceUid?: string): Promise<void>;
   stopAcquisition(deviceUid?: string): Promise<void>;
@@ -284,6 +294,7 @@ function extractPng(samples: string | unknown[], toBase64: (v: string) => string
 interface Listener {
   onCommunicationFailed?: () => void;
   onRefreshFailed?: () => void;
+  onSessionLost?: () => void;
   onDeviceConnected?: (uid: string) => void;
   onDeviceDisconnected?: (uid: string) => void;
   onSample?: (raw: string) => void;
@@ -329,6 +340,11 @@ async function probeAgent(): Promise<string | null> {
   }
 }
 
+/** Console trace (filter the console by "[fingerprint]") so a problem can be located after the fact. */
+function trace(message: string) {
+  console.debug(`[fingerprint] ${new Date().toISOString().slice(11, 23)} ${message}`);
+}
+
 const listeners = new Set<Listener>();
 let apiPromise: Promise<FingerprintApi> | null = null;
 let currentApi: FingerprintApi | null = null;
@@ -343,6 +359,8 @@ let startInFlight: Promise<void> | null = null;
 let refreshing = false;
 // Last time the reader did anything (started, sent a scan or a quality report)
 let lastActivityAt = Date.now();
+// When WE last asked the agent to stop the reader (its 'stopped' event is then expected)
+let ownStopAt = 0;
 // How many scanner screens are open, and the timer that releases the reader when none is
 let mountedCount = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -382,6 +400,7 @@ function getApi(): Promise<FingerprintApi> {
       api.onDeviceDisconnected = (e) => emit((l) => l.onDeviceDisconnected?.(e.deviceUid));
       api.onSamplesAcquired = (e) => {
         lastActivityAt = Date.now();
+        trace('image received');
         try {
           const raw = extractPng(e.samples, (v) => sdk.b64UrlTo64(v));
           if (raw === null) {
@@ -397,7 +416,22 @@ function getApi(): Promise<FingerprintApi> {
       api.onQualityReported = (e) => {
         lastActivityAt = Date.now();
         const quality = sdk.QualityCode[e.quality] ?? String(e.quality);
+        trace(`quality: ${quality}`);
         emit((l) => l.onQuality?.(quality));
+      };
+      // The agent says the reader stopped by itself (nobody here asked for it): the session is dead,
+      // even though the connection still answers. Without this, the screens kept trusting a dead session.
+      api.onAcquisitionStopped = () => {
+        const expected = Date.now() - ownStopAt < OWN_STOP_GRACE_MS;
+        trace(`agent reported: acquisition stopped (${expected ? 'expected' : 'UNEXPECTED'})`);
+        if (expected || !acquiring) return;
+        acquiring = false;
+        emit((l) => l.onSessionLost?.());
+      };
+      api.onErrorOccurred = (e) => {
+        const code = (Number(e.error) >>> 0).toString(16);
+        trace(`agent reported error 0x${code}`);
+        emit((l) => l.onError?.(`The reader reported error 0x${code}.`));
       };
 
       return api;
@@ -420,11 +454,12 @@ function resetApi() {
     api.onDeviceDisconnected = undefined;
     api.onSamplesAcquired = undefined;
     api.onQualityReported = undefined;
-    // Best effort: close the old connection if this SDK version offers a way to do it
+    api.onAcquisitionStopped = undefined;
+    api.onErrorOccurred = undefined;
+    // Close the old socket for real. (WebApi itself has no disconnect(); its WebChannelClient does.)
+    // Without this the old connection stays open and the agent keeps the reader for it.
     try {
-      const closable = api as unknown as { disconnect?: () => void; dispose?: () => void };
-      closable.disconnect?.();
-      closable.dispose?.();
+      api.webChannel?.disconnect?.();
     } catch {
       /* ignore */
     }
@@ -443,6 +478,7 @@ function hardReset(): Promise<void> {
   return enqueue(async () => {
     const api = currentApi;
     if (api) {
+      ownStopAt = Date.now();
       await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
     }
     resetApi();
@@ -521,6 +557,7 @@ function startReader(fresh: boolean): Promise<void> {
     for (let i = 0; i < START_ATTEMPTS; i++) {
       try {
         // Let go of the reader first, whoever was holding it, then give the agent time to free it
+        ownStopAt = Date.now();
         await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
         await sleep(i === 0 ? SETTLE_MS : 300 * (i + 1));
         await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
@@ -548,34 +585,45 @@ function stopReader(): Promise<void> {
     const wasAcquiring = acquiring;
     acquiring = false;
     if (!api || !wasAcquiring) return;
+    ownStopAt = Date.now();
     await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
   });
 }
 
 /**
- * Quiet restart of a reader session that has been silent for a very long time
- * (a session can die without any error). First checks the agent still answers;
- * if anything fails the screens are told so they rebuild the connection.
+ * Stop the running session and start it again, as ONE queued step (about half a second).
+ * Checks first that the agent still answers; throws if it does not, or if the reader is gone.
+ */
+function rearmReader(): Promise<void> {
+  return enqueue(async () => {
+    const api = currentApi;
+    const sdk = window.Fingerprint;
+    if (!api || !sdk) throw new Error('no connection');
+
+    const found = await withTimeout(api.enumerateDevices(), PING_TIMEOUT_MS);
+    if (found.length === 0) throw new Error('no reader');
+    readerUid = found[0];
+
+    ownStopAt = Date.now();
+    await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
+    await sleep(REFRESH_SETTLE_MS);
+    await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
+    acquiring = true;
+    lastActivityAt = Date.now();
+    trace('session re-armed');
+  });
+}
+
+/**
+ * Quiet restart of a reader session that has been silent for a while
+ * (a session can die without any error). If anything fails the screens are told
+ * so they rebuild the connection.
  */
 async function refreshReader(): Promise<void> {
   if (refreshing || startInFlight || !acquiring) return;
   refreshing = true;
   try {
-    await enqueue(async () => {
-      const api = currentApi;
-      const sdk = window.Fingerprint;
-      if (!api || !sdk || !acquiring) return;
-
-      // Is the agent alive? (throws if it does not answer)
-      const found = await withTimeout(api.enumerateDevices(), PING_TIMEOUT_MS);
-      readerUid = found[0] ?? readerUid;
-
-      await withTimeout(api.stopAcquisition(readerUid), STOP_TIMEOUT_MS).catch(() => undefined);
-      await sleep(REFRESH_SETTLE_MS);
-      await withTimeout(api.startAcquisition(sdk.SampleFormat.PngImage, readerUid), START_TIMEOUT_MS);
-      acquiring = true;
-      lastActivityAt = Date.now();
-    });
+    await rearmReader();
   } catch {
     emit((l) => l.onRefreshFailed?.());
   } finally {
@@ -687,6 +735,13 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     const listener: Listener = {
       onCommunicationFailed: recover,
       onRefreshFailed: recover,
+      onSessionLost: () => {
+        if (cancelled) return;
+        // The agent stopped the reader by itself. If a screen is waiting for a finger, start it again at once.
+        if (statusRef.current === 'capturing' || statusRef.current === 'starting') {
+          void startReader(true).catch(() => recover());
+        }
+      },
       onDeviceConnected: (uid) => {
         if (cancelled) return;
         readerUid = readerUid ?? uid;
@@ -751,18 +806,24 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
 
     async function init() {
       // The reader is already running (previous screen, or the kiosk scanning again after a failed match).
-      // It is REUSED as it is: no stop, no restart, so a finger is read at once.
-      // Only a session that has been silent for a very long time is restarted before use.
+      // A session that was used a moment ago is REUSED as it is (no stop, no restart: a finger is read at once).
+      // A session that has been idle for a while is NOT trusted: it can be dead without any error, and the
+      // "helper still answers" check cannot see that. It is re-armed (about half a second) before use.
       if (acquiring && currentApi && readerUid) {
         const alive = await sessionAlive();
         if (cancelled) return;
 
-        if (alive) {
-          if (Date.now() - lastActivityAt > STALE_SESSION_MS) {
-            await stopReader();
-            await sleep(REFRESH_SETTLE_MS);
-            if (cancelled) return;
-          }
+        let usable = alive;
+        if (alive && Date.now() - lastActivityAt > REARM_IDLE_MS) {
+          trace('screen opened on an idle session: re-arming it first');
+          usable = await rearmReader().then(
+            () => true,
+            () => false,
+          );
+          if (cancelled) return;
+        }
+
+        if (usable) {
           setAgentDetail(null);
           setDevices(readerUid ? [readerUid] : []);
           setStatus('ready');
@@ -771,6 +832,7 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
         }
 
         // The helper does not answer: throw the dead connection away (reader stopped first) and search again below
+        trace('session unusable: rebuilding the connection');
         await hardReset();
         if (cancelled) return;
       }
@@ -850,8 +912,8 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     return () => clearTimeout(timer);
   }, [effectiveStatus, settled]);
 
-  // Background checks. They never restart a reader that is working:
-  //  1. every few seconds: has the session been silent for a VERY long time? then restart it quietly,
+  // Background checks:
+  //  1. every few seconds: has the session been silent for STALE_SESSION_MS? then restart it quietly,
   //  2. every 15 s: does the helper still answer? (light check, the reader is not touched).
   //     Two failures in a row rebuild the connection.
   useEffect(() => {
