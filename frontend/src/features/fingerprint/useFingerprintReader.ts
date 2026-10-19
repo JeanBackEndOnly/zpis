@@ -11,21 +11,31 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   - start / stop / refresh / reset run one after another through a queue,
  *   - the reader is kept running when a scanner screen closes (Check-In then Check-Out
  *     reuses it, so the next person can scan at once) and is released only after a long idle time,
- *   - a screen that opens while the reader is already running is ready immediately
- *     (no new search, no stop / wait / start),
- *   - a WATCHDOG quietly restarts the reader session when it has been silent for a long while
+ *   - a screen that opens while the reader is already running CHECKS that the old session is still
+ *     alive and restarts it for real (an old session can die without any error),
+ *   - a WATCHDOG quietly restarts the reader session when it has been silent for a while
  *     (a session can die without any error), after checking the agent still answers,
  *   - a failed start, a lost agent, a missing reader or a failed download of the SDK
  *     are all retried automatically, with no limit, every few seconds,
  *   - the reader is restarted when it is plugged back in or when the tab becomes visible again,
  *   - only one start can run at a time (double clicks are ignored),
- *   - the reader's quality opinion is only a hint, except that up to 2 clearly bad scans
- *     in a row are skipped (the 3rd is always kept, so the reader never looks dead).
+ *   - the reader's quality opinion is only a hint, except that clearly bad scans are skipped
+ *     (up to 2 in a row on the kiosk, up to 6 in a row at enrollment, then the next one is kept
+ *     so the reader never looks dead).
  *     On the kiosk (acceptFirst) only an EMPTY sensor is skipped: the first real finger scan is used.
  */
 
-const WEBSDK_URL = 'https://unpkg.com/@digitalpersona/websdk@v1';
-const FINGERPRINT_URL = 'https://unpkg.com/@digitalpersona/fingerprint@v1';
+// The SDK is loaded from YOUR OWN server first (frontend/public/vendor), then from CDNs as a fallback.
+const WEBSDK_URLS = [
+  '/vendor/websdk.client.ui.min.js',
+  'https://unpkg.com/@digitalpersona/websdk@1.1.0/dist/websdk.client.ui.min.js',
+  'https://cdn.jsdelivr.net/npm/@digitalpersona/websdk@1.1.0/dist/websdk.client.ui.min.js',
+];
+const FINGERPRINT_URLS = [
+  '/vendor/fingerprint.sdk.min.js',
+  'https://unpkg.com/@digitalpersona/fingerprint@1.0.0/dist/fingerprint.sdk.min.js',
+  'https://cdn.jsdelivr.net/npm/@digitalpersona/fingerprint@1.0.0/dist/fingerprint.sdk.min.js',
+];
 // The helper's own address. The SDK asks it for its connection details first.
 const AGENT_CONNECTION_URL = 'https://127.0.0.1:52181/get_connection';
 const AGENT_PROBE_TIMEOUT_MS = 3000;
@@ -40,8 +50,9 @@ const SETTLE_MS = 500;
 // When no scanner screen is open, the reader is released after this time
 const IDLE_STOP_MS = 5 * 60 * 1000;
 // Watchdog: if the reader has shown no activity for this long, its session is restarted quietly.
-// (Long on purpose: a kiosk is silent between people, and a restart is a moment where a finger would be missed.)
-const IDLE_REFRESH_MS = 60000;
+// (A kiosk is silent between people, and a restart is a moment where a finger would be missed,
+// so this is not too short either.)
+const IDLE_REFRESH_MS = 20000;
 // Short pause used by that quiet restart
 const REFRESH_SETTLE_MS = 200;
 const WATCHDOG_TICK_MS = 2000;
@@ -56,6 +67,8 @@ const QUALITY_WINDOW_MS = 1500;
 const QUALITY_WAIT_MS = 150;
 // How many clearly bad scans in a row are skipped before one is accepted anyway
 const MAX_SKIPPED_BAD = 2;
+// Enrollment is stricter: a poor scan saved at enrollment hurts every later match, so more are rejected
+const MAX_SKIPPED_BAD_ENROLL = 6;
 
 // Friendly hints for the reader's quality codes
 const QUALITY_HELP: Record<string, string> = {
@@ -215,6 +228,32 @@ function loadScript(src: string): Promise<void> {
   });
 }
 
+/** Is this file really there (and not the page's index.html returned for a missing file)? */
+async function fileAvailable(url: string): Promise<boolean> {
+  if (!url.startsWith('/')) return true; // CDN: just try it
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    return res.ok && !(res.headers.get('content-type') ?? '').includes('text/html');
+  } catch {
+    return false;
+  }
+}
+
+/** Try each address in turn and stop at the first one that loads. */
+async function loadFirst(urls: string[]): Promise<void> {
+  let lastError: unknown = new Error('no source');
+  for (const url of urls) {
+    if (!(await fileAvailable(url))) continue;
+    try {
+      await loadScript(url);
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
 /** Pull the plain base64 PNG out of whatever shape the agent sent the sample in. */
 function extractPng(samples: string | unknown[], toBase64: (v: string) => string): string | null {
   const list: unknown = typeof samples === 'string' ? JSON.parse(samples) : samples;
@@ -317,8 +356,8 @@ function getApi(): Promise<FingerprintApi> {
   if (!apiPromise) {
     const pending = (async () => {
       try {
-        await loadScript(WEBSDK_URL);
-        await loadScript(FINGERPRINT_URL);
+        await loadFirst(WEBSDK_URLS);
+        await loadFirst(FINGERPRINT_URLS);
       } catch {
         throw new SdkError('sdk download failed');
       }
@@ -413,6 +452,20 @@ function hardReset(): Promise<void> {
 export function resetFingerprintReader(): Promise<void> {
   readerUid = undefined;
   return hardReset();
+}
+
+/** Does the helper still answer on the current connection? (also refreshes the reader id) */
+async function sessionAlive(): Promise<boolean> {
+  const api = currentApi;
+  if (!api) return false;
+  try {
+    const found = await withTimeout(api.enumerateDevices(), PING_TIMEOUT_MS);
+    if (found.length === 0) return false;
+    readerUid = found[0];
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Find the reader. Retries a few times: the agent can be slow to answer the first call. */
@@ -592,14 +645,17 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
       idleTimer = null;
     }
 
-    // Keep the image unless it is clearly unusable (and not more than MAX_SKIPPED_BAD times in a row).
+    // Keep the image unless it is clearly unusable (and not more than the allowed skips in a row).
     function decide(raw: string, quality: string | null) {
       if (cancelled) return;
 
-      const skipSet = acceptFirstRef.current ? EMPTY_ONLY : BAD_QUALITY;
-      if (quality !== null && skipSet.has(qualityKey(quality)) && badStreak.current < MAX_SKIPPED_BAD) {
+      const kiosk = acceptFirstRef.current;
+      const skipSet = kiosk ? EMPTY_ONLY : BAD_QUALITY;
+      const maxSkips = kiosk ? MAX_SKIPPED_BAD : MAX_SKIPPED_BAD_ENROLL;
+      if (quality !== null && skipSet.has(qualityKey(quality)) && badStreak.current < maxSkips) {
         badStreak.current += 1;
-        setHint(qualityHint(quality));
+        const tip = qualityHint(quality) ?? 'The scan was not clear.';
+        setHint(kiosk ? tip : `Scan rejected, please try again. ${tip}`);
         return;
       }
       badStreak.current = 0;
@@ -686,13 +742,26 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     listeners.add(listener);
 
     async function init() {
-      // The reader is already running (kept alive from the previous screen): ready at once, nothing to search
+      // The reader was running for the previous screen (Check-In then Check-Out).
+      // BUT the old session may have died silently, so it is checked, and always restarted for real.
       if (acquiring && currentApi && readerUid) {
-        setAgentDetail(null);
-        setDevices([readerUid]);
-        setStatus('ready');
-        setSettled((n) => n + 1);
-        return;
+        const alive = await sessionAlive();
+        if (cancelled) return;
+
+        if (alive) {
+          // Stop the old session so start() opens a brand new one (never trust the old "running" flag)
+          await stopReader();
+          await sleep(REFRESH_SETTLE_MS);
+          if (cancelled) return;
+          setAgentDetail(null);
+          setDevices(readerUid ? [readerUid] : []);
+          setStatus('ready');
+          setSettled((n) => n + 1);
+          return;
+        }
+
+        // The helper does not answer: throw the dead connection away and search again below
+        resetApi();
       }
 
       try {
