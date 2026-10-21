@@ -139,6 +139,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         // Attendance: view logs and the DTR by date range
         Route::get('attendance', [AttendanceControllerAdmin::class, 'index'])->name('attendance.index');
         Route::get('attendance/dtr', [AttendanceControllerAdmin::class, 'dtr'])->name('attendance.dtr');
+        Route::get('attendance/overtime-summary', [AttendanceControllerAdmin::class, 'overtimeSummary'])->name('attendance.overtime-summary');
         Route::get('attendance/employees', [AttendanceControllerAdmin::class, 'employees'])->name('attendance.employees');
 
         // Leave: view all. LeaveDetailPolicy decides who may approve / disapprove / void.
@@ -328,6 +329,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             // Attendance: logs, DTR by date range, and edits (remark required, logged)
             Route::get('attendance', [AttendanceControllerHr::class, 'index'])->name('attendance.index');
             Route::get('attendance/dtr', [AttendanceControllerHr::class, 'dtr'])->name('attendance.dtr');
+            Route::get('attendance/overtime-summary', [AttendanceControllerHr::class, 'overtimeSummary'])->name('attendance.overtime-summary');
             Route::get('attendance/employees', [AttendanceControllerHr::class, 'employees'])->name('attendance.employees');
             Route::put('attendance/{attendance}', [AttendanceControllerHr::class, 'update'])
                 ->whereNumber('attendance')->name('attendance.update');

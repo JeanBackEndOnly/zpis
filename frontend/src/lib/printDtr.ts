@@ -73,7 +73,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
           <td class="c">${escapeHtml(row.day)}</td>
           <td class="c">${escapeHtml(formatTime(row.time_in))}</td>
           <td class="c">${escapeHtml(formatTime(row.time_out))}</td>
-          <td class="c">${escapeHtml(formatMinutes(row.worked_minutes))}</td>
+          <td class="c">${escapeHtml(formatMinutes(row.regular_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.late_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.undertime_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.overtime_minutes))}</td>
@@ -119,6 +119,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
   .dtr tr { page-break-inside: avoid; }
 
   .summary { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 3px 22px; font-size: 10px; }
+  .summary + .summary { margin-top: 2px; }
   .legend { margin-top: 3px; color: #555; font-size: 9px; }
 
   .cert { margin-top: 12px; text-align: justify; line-height: 1.5; page-break-inside: avoid; }
@@ -167,7 +168,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
         <th style="width:8%">Day</th>
         <th style="width:12%">Time in</th>
         <th style="width:12%">Time out</th>
-        <th style="width:10%">Hours</th>
+        <th style="width:10%">Regular</th>
         <th style="width:9%">Late</th>
         <th style="width:10%">Undertime</th>
         <th style="width:10%">Overtime</th>
@@ -178,7 +179,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
     <tfoot>
       <tr>
         <td colspan="4" style="text-align:right">TOTAL</td>
-        <td class="c">${escapeHtml(formatMinutes(t.worked_minutes))}</td>
+        <td class="c">${escapeHtml(formatMinutes(t.regular_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.late_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.undertime_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.overtime_minutes))}</td>
@@ -192,9 +193,14 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
     <span><b>Late:</b> ${t.late_count}×</span>
     <span><b>Undertime:</b> ${t.undertime_count}×</span>
     <span><b>Leave days:</b> ${t.leave_days}</span>
-    <span><b>Overtime:</b> ${escapeHtml(formatMinutes(t.overtime_minutes))}</span>
   </div>
-  <div class="legend">Days with no time in / time out are shown as “—”. “Edited” means the record was corrected by HR. Overtime is the approved overtime requests of that day.</div>
+  <div class="summary">
+    <span><b>Regular hours:</b> ${escapeHtml(formatMinutes(t.regular_minutes))}</span>
+    <span><b>Overtime (approved):</b> ${escapeHtml(formatMinutes(t.overtime_minutes))}</span>
+    <span><b>Total hours:</b> ${escapeHtml(formatMinutes(t.total_minutes))}</span>
+    <span><b>Break (lunch):</b> ${escapeHtml(formatMinutes(t.break_minutes))}</span>
+  </div>
+  <div class="legend">Days with no time in / time out are shown as “—”. “Edited” means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.</div>
 
   <p class="cert">
     I CERTIFY on my honor that the above is a true and correct report of the hours of work performed,

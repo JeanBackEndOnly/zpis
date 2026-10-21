@@ -31,3 +31,8 @@ export function formatMinutes(total: number | null | undefined) {
   const m = total % 60;
   return h ? `${h}h ${m}m` : `${m}m`;
 }
+
+// 210 -> "3.50" (decimal hours, the way payroll counts them)
+export function formatHours(total: number | null | undefined) {
+  return ((total ?? 0) / 60).toFixed(2);
+}

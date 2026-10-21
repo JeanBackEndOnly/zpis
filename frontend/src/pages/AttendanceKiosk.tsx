@@ -54,12 +54,16 @@ function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice 
   switch (data.action) {
     case 'time_in':
       return { tone: 'success', title: 'Check-in recorded', text: message, result: data };
+    case 'time_out_am':
+      return { tone: 'success', title: 'Lunch break recorded', text: message, result: data };
+    case 'time_in_pm':
+      return { tone: 'success', title: 'Back from lunch recorded', text: message, result: data };
     case 'time_out':
       return { tone: 'success', title: 'Check-out recorded', text: message, result: data };
     case 'no_check_in':
       return { tone: 'info', title: 'No check-in found', text: message, result: data };
     case 'too_soon':
-      return { tone: 'info', title: 'Too soon to check out', text: message, result: data };
+      return { tone: 'info', title: 'Too soon to scan again', text: message, result: data };
     default:
       return { tone: 'info', title: 'Already recorded', text: message, result: data };
   }

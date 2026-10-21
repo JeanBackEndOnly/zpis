@@ -18,10 +18,18 @@ class Attendance extends Model
     protected $table = 'attendance';
 
     // "date" and the time columns are kept as plain strings (Y-m-d and H:i:s) on purpose.
+    //   time_in      = Time in (AM)
+    //   time_out_am  = Time out (AM), going to lunch
+    //   time_in_pm   = Time in (PM), back from lunch
+    //   time_out     = Time out (PM)
     protected $fillable = [
         'employee_id',
         'time_in',
         'time_in_method',
+        'time_out_am',
+        'time_out_am_method',
+        'time_in_pm',
+        'time_in_pm_method',
         'time_out',
         'time_out_method',
         'date',

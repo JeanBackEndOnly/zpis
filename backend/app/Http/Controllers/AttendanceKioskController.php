@@ -21,11 +21,18 @@ use Illuminate\Support\Facades\Log;
 /**
  * Attendance kiosk: an employee presses Check-In or Check-Out, then scans a fingerprint or a face.
  *
- * The kiosk sends the chosen button as "action" (time_in or time_out):
- *  - time_in: saved only if there is no attendance row yet today.
- *  - time_out: needs a check-in today, and the minimum wait must have passed.
- * Without "action" the old automatic behaviour is used (first scan = time in, later scan = time out).
- * Everything else is ignored, so nobody can be double counted.
+ * An employee has up to four punches a day. The kiosk keeps its two buttons and decides by itself
+ * which punch a scan is (see config/attendance.php, "Lunch window"):
+ *
+ *   Check-In, nothing yet today ............................ time_in      (Time in, AM)
+ *   Check-Out, around midday, before the shift ends ........ time_out_am  (Time out, AM: going to lunch)
+ *   Check-In, after the lunch time out ..................... time_in_pm   (Time in, PM: back from lunch)
+ *   any other Check-Out .................................... time_out     (Time out, PM: end of the day)
+ *
+ * The lunch scans are optional: Check-In then Check-Out still works (the standard break is then
+ * deducted in the Daily Time Record). A scan sooner than the minimum wait after the last scan of
+ * the day is ignored, so nobody can be double counted.
+ * Without "action" the old automatic behaviour is used (first scan = time in, later scan = next punch).
  * The time always comes from the server clock, never from the browser.
  *
  * Error messages stay generic because this endpoint is public; details go to the log.
@@ -147,7 +154,7 @@ class AttendanceKioskController extends Controller
     }
 
     /**
-     * Save the time in or time out for the identified employee.
+     * Save the next punch (time in AM, time out AM, time in PM or time out PM) for the identified employee.
      */
     private function record(User $user, string $method, ?int $score, ?string $requested = null): JsonResponse
     {
@@ -164,6 +171,8 @@ class AttendanceKioskController extends Controller
         $today = $now->toDateString();
         $graceMinutes = (int) config('attendance.late_grace_minutes', 0);
         $waitMinutes = (int) config('attendance.timeout_after_minutes', 5);
+        $lunchStart = Carbon::parse($today . ' ' . config('attendance.lunch_start', '11:00'));
+        $lunchEnd = Carbon::parse($today . ' ' . config('attendance.lunch_end', '14:00'));
 
         // The employee's schedule on this date (latest one that is already effective)
         $template = EmployeeSchedule::with('schedule_template')
@@ -175,7 +184,7 @@ class AttendanceKioskController extends Controller
             ?->schedule_template;
 
         try {
-            $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested) {
+            $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested, $lunchStart, $lunchEnd) {
                 $row = Attendance::where('employee_id', $employee->id)
                     ->whereDate('date', $today)
                     ->orderByDesc('id')
@@ -209,23 +218,69 @@ class AttendanceKioskController extends Controller
                     return 'time_in';
                 }
 
-                // Check-In pressed, but there is already a record today
-                if ($requested === 'time_in') {
-                    return $row->time_out !== null ? 'already_done' : 'already_in';
-                }
-
-                // Already timed out today: nothing more to record
+                // Already timed out (PM) today: nothing more to record
                 if ($row->time_out !== null) {
                     return 'already_done';
                 }
 
-                // Scanned again too soon after the time in: ignore it
-                $timeIn = Carbon::parse($today . ' ' . $row->time_in);
-                if ($timeIn->diffInMinutes($now, false) < $waitMinutes) {
+                // Gone to lunch and not back yet
+                $onLunch = $row->time_out_am !== null && $row->time_in_pm === null;
+
+                // Check-In pressed, but the employee is not coming back from lunch
+                if ($requested === 'time_in' && ! $onLunch) {
+                    return 'already_in';
+                }
+
+                // Scanned again too soon after the last punch of the day: ignore it
+                $lastPunch = $row->time_in_pm ?? $row->time_out_am ?? $row->time_in;
+                $tooSoon = Carbon::parse($today . ' ' . $lastPunch)->diffInMinutes($now, false) < $waitMinutes;
+
+                // Back from lunch: Time in (PM)
+                if ($onLunch && $requested !== 'time_out') {
+                    if ($tooSoon) {
+                        return 'too_soon';
+                    }
+
+                    $row->update([
+                        'time_in_pm' => $now->format('H:i:s'),
+                        'time_in_pm_method' => $method,
+                    ]);
+
+                    return 'time_in_pm';
+                }
+
+                if ($tooSoon) {
                     return $requested === 'time_out' ? 'too_soon' : 'already_in';
                 }
 
-                // Time out. Leaving before the end of the schedule counts as undertime (unless already late).
+                // Check-Out: is this the lunch time out (AM) or the end of the day (PM)?
+                // It is the lunch time out when it happens inside the lunch window, the employee timed in
+                // before the window, has no lunch time out yet, and the scheduled shift has not ended.
+                // (A night shift that ends after midnight has no lunch handling.)
+                $shiftNotOver = true;
+                if ($template !== null) {
+                    $from = Carbon::parse($today . ' ' . $template->schedule_from);
+                    $to = Carbon::parse($today . ' ' . $template->schedule_to);
+                    $shiftNotOver = $to->greaterThan($from) && $now->lessThan($to);
+                }
+
+                $timedInAt = Carbon::parse($today . ' ' . $row->time_in);
+                $isLunchOut = $row->time_out_am === null
+                    && $timedInAt->lessThan($lunchStart)
+                    && $now->greaterThanOrEqualTo($lunchStart)
+                    && $now->lessThanOrEqualTo($lunchEnd)
+                    && $shiftNotOver;
+
+                if ($isLunchOut) {
+                    $row->update([
+                        'time_out_am' => $now->format('H:i:s'),
+                        'time_out_am_method' => $method,
+                    ]);
+
+                    return 'time_out_am';
+                }
+
+                // Time out (PM). Leaving before the end of the schedule counts as undertime (unless already late).
                 $status = $row->attendance_status;
                 $undertimeMinutes = 0;
                 if ($template !== null) {
@@ -261,14 +316,17 @@ class AttendanceKioskController extends Controller
         }
 
         $label = fn (?string $time) => $time !== null ? Carbon::parse($time)->format('h:i A') : null;
+        $lastLabel = $label($row?->time_in_pm ?? $row?->time_out_am ?? $row?->time_in);
 
         $message = match ($action) {
             'time_in' => 'Check-in recorded.',
+            'time_out_am' => 'Time out for lunch recorded. Please press Check-In when you are back.',
+            'time_in_pm' => 'Welcome back! Your check-in after lunch is recorded.',
             'time_out' => 'Check-out recorded.',
             'already_in' => $requested === 'time_in'
                 ? 'You already checked in today at ' . $label($row?->time_in) . '.'
                 : 'You already timed in at ' . $label($row?->time_in) . '. Scan again in ' . $waitMinutes . ' minutes or later to time out.',
-            'too_soon' => 'You checked in at ' . $label($row?->time_in) . '. Please wait at least ' . $waitMinutes . ' minutes before checking out.',
+            'too_soon' => 'Your last scan was at ' . $lastLabel . '. Please wait at least ' . $waitMinutes . ' minutes before scanning again.',
             'no_check_in' => 'No check-in found for today. Please press Check-In first.',
             'already_done' => 'Your attendance for today is already complete.',
         };
@@ -288,6 +346,8 @@ class AttendanceKioskController extends Controller
                 'attendance' => $row === null ? null : [
                     'date' => $row->date,
                     'time_in' => $label($row->time_in),
+                    'time_out_am' => $label($row->time_out_am),
+                    'time_in_pm' => $label($row->time_in_pm),
                     'time_out' => $label($row->time_out),
                     'status' => $row->attendance_status,
                 ],

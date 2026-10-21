@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Pencil, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useToast } from '../../hooks/useToast';
-import { attendanceStatusLabels, formatMinutes, formatTime } from '../../lib/attendance';
+import { attendanceStatusLabels, formatHours, formatMinutes, formatTime } from '../../lib/attendance';
 import { formatDate, rangeFor, currentMonth, type RangeKey } from '../../lib/dateRange';
+import { downloadOvertimeSummaryCsv } from '../../lib/downloadOvertimeSummary';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { fullName, initials } from '../../lib/leave';
 import { departmentService } from '../../services/admin/departmentService';
@@ -16,13 +17,14 @@ import type {
   AttendanceStatus,
   AttendanceSummary,
   Dtr,
+  OvertimeSummary,
 } from '../../types/attendance';
 import AttendanceStatusBadge from '../admin/attendance/AttendanceStatusBadge';
 import Button from '../Button/Button';
 import AttendanceEditModal from './AttendanceEditModal';
 import DtrActions from './DtrActions';
 
-type View = 'logs' | 'dtr';
+type View = 'logs' | 'dtr' | 'overtime';
 
 // What the page needs from a service: the admin and HR services both fit.
 // "update" exists only for HR (admin views attendance, HR edits it).
@@ -31,6 +33,12 @@ export interface AttendanceViewService {
     params?: Record<string, string | number | undefined>,
   ) => Promise<ApiResponse<PaginatedResponse<AttendanceLog>> & { summary: AttendanceSummary }>;
   dtr: (params: { employee_id: number; date_from: string; date_to: string }) => Promise<ApiResponse<Dtr>>;
+  overtimeSummary: (params: {
+    date_from: string;
+    date_to: string;
+    department_id?: string | number;
+    search?: string;
+  }) => Promise<ApiResponse<OvertimeSummary>>;
   employees: (search?: string) => Promise<ApiResponse<AttendanceEmployeeOption[]>>;
   update?: (id: number, payload: AttendanceUpdatePayload) => Promise<ApiResponse<AttendanceLog>>;
 }
@@ -418,14 +426,16 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                 <DtrActions dtr={dtr} disabled={loading} />
               </div>
 
-              <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
                   ['Days present', String(dtr.totals.days_present)],
-                  ['Hours worked', formatMinutes(dtr.totals.worked_minutes)],
+                  ['Regular hours', formatMinutes(dtr.totals.regular_minutes)],
+                  ['Overtime (approved)', formatMinutes(dtr.totals.overtime_minutes)],
+                  ['Total hours', formatMinutes(dtr.totals.total_minutes)],
                   ['Late', `${dtr.totals.late_count}× · ${formatMinutes(dtr.totals.late_minutes)}`],
                   ['Undertime', `${dtr.totals.undertime_count}× · ${formatMinutes(dtr.totals.undertime_minutes)}`],
-                  ['Overtime', formatMinutes(dtr.totals.overtime_minutes)],
                   ['Leave days', String(dtr.totals.leave_days)],
+                  ['Break (lunch)', formatMinutes(dtr.totals.break_minutes)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-gray-50 px-3 py-2">
                     <dt className="text-xs text-gray-500">{label}</dt>
@@ -433,6 +443,12 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                   </div>
                 ))}
               </dl>
+              <p className="mt-3 text-xs text-gray-500">
+                Regular hours are the time inside the scheduled shift, without the lunch break (the real lunch when the
+                employee scanned out and back in for lunch, otherwise the standard break). Time outside the shift
+                {dtr.totals.beyond_shift_minutes > 0 ? ` (${formatMinutes(dtr.totals.beyond_shift_minutes)} in this period)` : ''} is
+                not counted unless an overtime request was approved.
+              </p>
             </div>
           )}
 
@@ -443,16 +459,17 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Time in</th>
                   <th className="px-4 py-3">Time out</th>
-                  <th className="px-4 py-3">Hours</th>
+                  <th className="px-4 py-3">Break</th>
+                  <th className="px-4 py-3">Regular</th>
+                  <th className="px-4 py-3">Overtime</th>
                   <th className="px-4 py-3">Late</th>
                   <th className="px-4 py-3">Undertime</th>
-                  <th className="px-4 py-3">Overtime</th>
                   <th className="px-4 py-3">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
                 ) : dtr ? (
                   dtr.rows.map((row) => (
                     <tr
@@ -462,10 +479,11 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                       <td className="whitespace-nowrap px-4 py-2.5">{row.day}, {formatDate(row.date)}</td>
                       <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_in)}</td>
                       <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_out)}</td>
-                      <td className="px-4 py-2.5">{formatMinutes(row.worked_minutes)}</td>
+                      <td className="px-4 py-2.5">{formatMinutes(row.break_minutes)}</td>
+                      <td className="px-4 py-2.5">{formatMinutes(row.regular_minutes)}</td>
+                      <td className="px-4 py-2.5">{formatMinutes(row.overtime_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.late_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.undertime_minutes)}</td>
-                      <td className="px-4 py-2.5">{formatMinutes(row.overtime_minutes)}</td>
                       <td className="px-4 py-2.5">
                         <AttendanceStatusBadge status={row.status} />
                         {row.is_edited && <span className="ml-2 text-xs text-gray-500" title={row.edit_remark ?? undefined}>Edited</span>}
@@ -473,9 +491,214 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                     </tr>
                   ))
                 ) : (
-                  <tr><td colSpan={8} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
                 )}
               </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Approved overtime per period (for payroll)                          */
+/* ------------------------------------------------------------------ */
+function OvertimeSummaryView({ service }: { service: AttendanceViewService }) {
+  const toast = useToast();
+
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search);
+  const [departmentId, setDepartmentId] = useState('');
+  const [departments, setDepartments] = useState<Department[]>([]);
+
+  const [rangeKey, setRangeKey] = useState<RangeKey>('month');
+  const [month, setMonth] = useState(currentMonth());
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+
+  const [summary, setSummary] = useState<OvertimeSummary | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const range = rangeFor(rangeKey, month, customFrom, customTo);
+
+  useEffect(() => {
+    departmentService
+      .list({ per_page: 100 })
+      .then((res) => setDepartments(res.data.data))
+      .catch(() => setDepartments([]));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!range) {
+      setSummary(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await service.overtimeSummary({
+        date_from: range.from,
+        date_to: range.to,
+        department_id: departmentId || undefined,
+        search: debouncedSearch || undefined,
+      });
+      setSummary(res.data);
+    } catch (err) {
+      setSummary(null);
+      toast.error(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+    // range is rebuilt each render, so depend on its two ends
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range?.from, range?.to, departmentId, debouncedSearch, service, toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function handleCsv() {
+    if (!summary) return;
+    try {
+      downloadOvertimeSummaryCsv(summary);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            className="input pl-9"
+            placeholder="Search name or employee ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <select
+          className="input"
+          aria-label="Department"
+          value={departmentId}
+          onChange={(e) => setDepartmentId(e.target.value)}
+        >
+          <option value="">All departments</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>{d.department_name}</option>
+          ))}
+        </select>
+        <select
+          className="input"
+          aria-label="Date range"
+          value={rangeKey}
+          onChange={(e) => setRangeKey(e.target.value as RangeKey)}
+        >
+          {rangeOptions.map((o) => (
+            <option key={o.key} value={o.key}>{o.label}</option>
+          ))}
+        </select>
+        {rangeKey === 'custom' ? (
+          <div className="flex items-center gap-2">
+            <input type="date" className="input" aria-label="From date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+            <span className="text-gray-400">–</span>
+            <input type="date" className="input" aria-label="To date" min={customFrom || undefined} value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+          </div>
+        ) : (
+          <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+        )}
+        {rangeKey === 'custom' && customFrom && customTo && customFrom > customTo && (
+          <p className="text-xs text-red-600 lg:col-span-4">The end date must be on or after the start date.</p>
+        )}
+      </div>
+
+      {!range ? (
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white py-16 text-center text-sm text-gray-500">
+          Choose a date range to see the approved overtime of all employees.
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 p-4">
+            <div>
+              <p className="font-semibold">Approved overtime summary</p>
+              <p className="text-xs text-gray-500">
+                {formatDate(range.from)} – {formatDate(range.to)} · only approved requests are counted
+              </p>
+            </div>
+            <Button variant="secondary" onClick={handleCsv} disabled={loading || !summary || summary.rows.length === 0}>
+              <FileSpreadsheet className="h-4 w-4" />
+              Download CSV
+            </Button>
+          </div>
+
+          {summary && (
+            <dl className="grid grid-cols-3 gap-3 border-b border-gray-100 p-4">
+              {[
+                ['Employees with overtime', String(summary.totals.employees)],
+                ['Approved requests', String(summary.totals.requests)],
+                ['Total overtime', `${summary.totals.approved_hours.toFixed(2)} hrs`],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-gray-50 px-3 py-2">
+                  <dt className="text-xs text-gray-500">{label}</dt>
+                  <dd className="text-sm font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50 text-xs font-medium text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Department</th>
+                  <th className="px-4 py-3 text-right">Approved requests</th>
+                  <th className="px-4 py-3 text-right">Overtime (hours)</th>
+                  <th className="px-4 py-3 text-right">Overtime (h m)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
+                ) : summary && summary.rows.length > 0 ? (
+                  summary.rows.map((row) => (
+                    <tr key={row.employee_id} className="border-t border-gray-100 transition hover:bg-gray-50">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-xs font-semibold text-red-700">
+                            {initials(row.user)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{fullName(row.user)}</p>
+                            <p className="truncate text-xs text-gray-500">{row.employment_id ?? '—'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {row.department_name ?? '—'}
+                        {row.unit_section_name ? ` · ${row.unit_section_name}` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-right text-gray-600">{row.requests_count}</td>
+                      <td className="px-4 py-3 text-right font-semibold">{row.approved_hours.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right text-gray-600">{formatMinutes(row.approved_minutes)}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr><td colSpan={5} className="px-4 py-12 text-center text-gray-400">No approved overtime in this period.</td></tr>
+                )}
+              </tbody>
+              {summary && summary.rows.length > 0 && !loading && (
+                <tfoot className="border-t border-gray-200 bg-gray-50 text-sm font-semibold">
+                  <tr>
+                    <td className="px-4 py-3" colSpan={2}>Total</td>
+                    <td className="px-4 py-3 text-right">{summary.totals.requests}</td>
+                    <td className="px-4 py-3 text-right">{formatHours(summary.totals.approved_minutes)}</td>
+                    <td className="px-4 py-3 text-right">{formatMinutes(summary.totals.approved_minutes)}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>
@@ -490,7 +713,8 @@ interface Props {
   description: string;
 }
 
-// Attendance logs and the DTR by date range. Shared by the admin panel (view only) and the HR panel (view and edit).
+// Attendance logs, the DTR by date range and the overtime summary.
+// Shared by the admin panel (view only) and the HR panel (view and edit).
 export default function AttendancePage({ service, description }: Props) {
   const [view, setView] = useState<View>('logs');
 
@@ -501,10 +725,11 @@ export default function AttendancePage({ service, description }: Props) {
         <p className="text-sm text-gray-500">{description}</p>
       </div>
 
-      <div className="mb-4 inline-flex rounded-full bg-gray-100 p-1">
+      <div className="mb-4 inline-flex flex-wrap rounded-full bg-gray-100 p-1">
         {([
           ['logs', 'Attendance logs'],
           ['dtr', 'DTR by date range'],
+          ['overtime', 'Overtime summary'],
         ] as [View, string][]).map(([key, label]) => (
           <button
             key={key}
@@ -519,7 +744,9 @@ export default function AttendancePage({ service, description }: Props) {
         ))}
       </div>
 
-      {view === 'logs' ? <Logs service={service} /> : <DtrView service={service} />}
+      {view === 'logs' && <Logs service={service} />}
+      {view === 'dtr' && <DtrView service={service} />}
+      {view === 'overtime' && <OvertimeSummaryView service={service} />}
     </div>
   );
 }

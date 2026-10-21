@@ -6,6 +6,7 @@ import type {
   AttendanceStatus,
   AttendanceSummary,
   Dtr,
+  OvertimeSummary,
 } from '../../types/attendance';
 
 interface AttendanceListResponse extends ApiResponse<PaginatedResponse<AttendanceLog>> {
@@ -22,13 +23,20 @@ export interface AttendanceUpdatePayload {
   edit_remark: string;
 }
 
-// HR: attendance logs, the DTR by date range, and edits (remark required, logged)
+// HR: attendance logs, the DTR by date range, the overtime summary, and edits (remark required, logged)
 export const hrAttendanceService = {
   list: async (params: Record<string, string | number | undefined> = {}) =>
     (await api.get<AttendanceListResponse>('/hr/attendance', { params })).data,
 
   dtr: async (params: { employee_id: number; date_from: string; date_to: string }) =>
     (await api.get<ApiResponse<Dtr>>('/hr/attendance/dtr', { params })).data,
+
+  overtimeSummary: async (params: {
+    date_from: string;
+    date_to: string;
+    department_id?: string | number;
+    search?: string;
+  }) => (await api.get<ApiResponse<OvertimeSummary>>('/hr/attendance/overtime-summary', { params })).data,
 
   employees: async (search?: string) =>
     (await api.get<ApiResponse<AttendanceEmployeeOption[]>>('/hr/attendance/employees', {

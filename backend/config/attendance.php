@@ -48,10 +48,54 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Minimum wait before time-out (minutes)
+    | Minimum wait before the next scan (minutes)
     |--------------------------------------------------------------------------
-    | A scan sooner than this after the time-in is ignored.
+    | A scan sooner than this after the last scan of the day is ignored.
     */
     'timeout_after_minutes' => (int) env('ATTENDANCE_TIMEOUT_AFTER_MINUTES', 5),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lunch window
+    |--------------------------------------------------------------------------
+    | The kiosk has only Check-In and Check-Out, and decides by itself which of the
+    | four daily punches a scan is:
+    |   1st Check-In                         -> Time in (AM)
+    |   Check-Out inside this window         -> Time out (AM), going to lunch
+    |   Check-In after the lunch time out    -> Time in (PM), back from lunch
+    |   any other Check-Out                  -> Time out (PM), end of the day
+    | A Check-Out counts as the lunch time out only when the employee timed in before
+    | the window starts, has no lunch time out yet, and the shift has not ended yet.
+    |
+    |     ATTENDANCE_LUNCH_START=11:00
+    |     ATTENDANCE_LUNCH_END=14:00
+    */
+    'lunch_start' => env('ATTENDANCE_LUNCH_START', '11:00'),
+    'lunch_end'   => env('ATTENDANCE_LUNCH_END', '14:00'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Break / lunch deduction (minutes)
+    |--------------------------------------------------------------------------
+    | Used by the Daily Time Record only when the employee did NOT scan out and in
+    | for lunch: this many minutes are taken off the hours worked of the day.
+    | (When both lunch scans exist, the real lunch is used instead.)
+    | Set 0 to turn the deduction off.
+    |
+    |     ATTENDANCE_BREAK_MINUTES=60
+    */
+    'break_minutes' => (int) env('ATTENDANCE_BREAK_MINUTES', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Break is deducted only after this many worked minutes
+    |--------------------------------------------------------------------------
+    | A short day (for example a half day, in at 08:00 and out at 12:00) has no
+    | lunch break, so nothing is deducted unless the time worked inside the shift
+    | reaches this many minutes. 300 = 5 hours.
+    |
+    |     ATTENDANCE_BREAK_DEDUCT_AFTER_MINUTES=300
+    */
+    'break_deduct_after_minutes' => (int) env('ATTENDANCE_BREAK_DEDUCT_AFTER_MINUTES', 300),
 
 ];

@@ -94,13 +94,13 @@ export async function downloadDtrPdf(dtr: Dtr) {
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin, bottom: 14 },
-    head: [['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Overtime', 'Remarks']],
+    head: [['Date', 'Day', 'Time in', 'Time out', 'Regular', 'Late', 'Undertime', 'Overtime', 'Remarks']],
     body: dtr.rows.map((row) => [
       shortDate(row.date),
       row.day,
       formatTime(row.time_in),
       formatTime(row.time_out),
-      formatMinutes(row.worked_minutes),
+      formatMinutes(row.regular_minutes),
       formatMinutes(row.late_minutes),
       formatMinutes(row.undertime_minutes),
       formatMinutes(row.overtime_minutes),
@@ -109,7 +109,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
     foot: [
       [
         { content: 'TOTAL', colSpan: 4, styles: { halign: 'right' } },
-        formatMinutes(t.worked_minutes),
+        formatMinutes(t.regular_minutes),
         formatMinutes(t.late_minutes),
         formatMinutes(t.undertime_minutes),
         formatMinutes(t.overtime_minutes),
@@ -139,38 +139,52 @@ export async function downloadDtrPdf(dtr: Dtr) {
   y = (last?.finalY ?? y) + 5;
 
   // keep the closing block together; move to a new page when it does not fit
-  if (y + 46 > pageH - 12) {
+  if (y + 52 > pageH - 12) {
     doc.addPage();
     y = 16;
   }
 
   doc.setFontSize(9).setTextColor(17);
-  const summary = [
-    ['Days present:', String(t.days_present)],
-    ['Late:', `${t.late_count}x`],
-    ['Undertime:', `${t.undertime_count}x`],
-    ['Leave days:', String(t.leave_days)],
-    ['Overtime:', formatMinutes(t.overtime_minutes)],
+  const summaryRows: [string, string][][] = [
+    [
+      ['Days present:', String(t.days_present)],
+      ['Late:', `${t.late_count}x`],
+      ['Undertime:', `${t.undertime_count}x`],
+      ['Leave days:', String(t.leave_days)],
+    ],
+    [
+      ['Regular hours:', formatMinutes(t.regular_minutes)],
+      ['Overtime (approved):', formatMinutes(t.overtime_minutes)],
+      ['Total hours:', formatMinutes(t.total_minutes)],
+      ['Break (lunch):', formatMinutes(t.break_minutes)],
+    ],
   ];
-  let sx = margin;
-  summary.forEach(([label, value]) => {
-    doc.setFont('helvetica', 'bold').text(label, sx, y);
-    const w = doc.getTextWidth(label);
-    doc.setFont('helvetica', 'normal').text(value, sx + w + 1.5, y);
-    sx += w + doc.getTextWidth(value) + 10;
+  summaryRows.forEach((items, rowIndex) => {
+    let sx = margin;
+    const sy = y + rowIndex * 5;
+    items.forEach(([label, value]) => {
+      doc.setFont('helvetica', 'bold').text(label, sx, sy);
+      const w = doc.getTextWidth(label);
+      doc.setFont('helvetica', 'normal').text(value, sx + w + 1.5, sy);
+      sx += w + doc.getTextWidth(value) + 10;
+    });
   });
 
   doc.setFontSize(7.5).setTextColor(85);
-  doc.text('Days with no time in / time out are shown as "—". "Edited" means the record was corrected by HR.', margin, y + 5);
+  const legend = doc.splitTextToSize(
+    'Days with no time in / time out are shown as "—". "Edited" means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.',
+    pageW - margin * 2,
+  );
+  doc.text(legend, margin, y + 10);
 
   doc.setFontSize(9).setTextColor(17).setFont('helvetica', 'normal');
   const cert = doc.splitTextToSize(
     'I CERTIFY on my honor that the above is a true and correct report of the hours of work performed, record of which was made daily at the time of arrival at and departure from office.',
     pageW - margin * 2,
   );
-  doc.text(cert, margin, y + 13, { lineHeightFactor: 1.5 });
+  doc.text(cert, margin, y + 20, { lineHeightFactor: 1.5 });
 
-  const sigY = y + 32;
+  const sigY = y + 39;
   const sigW = (pageW - margin * 2 - 20) / 2;
   const sigs: [string, string][] = [
     [fullName(dtr.employee.user), 'Employee signature'],
@@ -213,16 +227,18 @@ export function downloadDtrCsv(dtr: Dtr) {
     ['Unit / Section', dtr.employee.unit_section?.unit_section_name ?? ''],
     ['Position', dtr.employee.position?.position_title ?? ''],
     [],
-    ['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Overtime', 'Remarks'],
+    ['Date', 'Day', 'Time in', 'Time out', 'Break', 'Regular', 'Late', 'Undertime', 'Overtime (approved)', 'Total', 'Remarks'],
     ...dtr.rows.map((row) => [
       row.date.slice(0, 10),
       row.day,
       formatTime(row.time_in),
       formatTime(row.time_out),
-      formatMinutes(row.worked_minutes),
+      formatMinutes(row.break_minutes),
+      formatMinutes(row.regular_minutes),
       formatMinutes(row.late_minutes),
       formatMinutes(row.undertime_minutes),
       formatMinutes(row.overtime_minutes),
+      formatMinutes((row.regular_minutes ?? 0) + row.overtime_minutes),
       rowRemarks(row),
     ]),
     [
@@ -230,10 +246,12 @@ export function downloadDtrCsv(dtr: Dtr) {
       '',
       '',
       '',
-      formatMinutes(t.worked_minutes),
+      formatMinutes(t.break_minutes),
+      formatMinutes(t.regular_minutes),
       formatMinutes(t.late_minutes),
       formatMinutes(t.undertime_minutes),
       formatMinutes(t.overtime_minutes),
+      formatMinutes(t.total_minutes),
       '',
     ],
     [],
@@ -241,7 +259,10 @@ export function downloadDtrCsv(dtr: Dtr) {
     ['Late (count)', t.late_count],
     ['Undertime (count)', t.undertime_count],
     ['Leave days', t.leave_days],
+    ['Regular hours', formatMinutes(t.regular_minutes)],
     ['Overtime (approved)', formatMinutes(t.overtime_minutes)],
+    ['Total hours', formatMinutes(t.total_minutes)],
+    ['Break (lunch)', formatMinutes(t.break_minutes)],
   ];
 
   // BOM so Excel reads the "—" and accented characters correctly
