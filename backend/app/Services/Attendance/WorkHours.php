@@ -7,11 +7,15 @@ use Carbon\Carbon;
 /**
  * Works out the hours of one attendance day for the Daily Time Record.
  *
- * A day has up to four punches: time in (AM), time out (AM), time in (PM), time out (PM).
+ * A shift has up to four punches: time in, time out (break), time in (after break), time out.
+ * (The parameters keep their old names: time out AM = going on break, time in PM = back from break.)
  *
- *  - When the lunch punches (time out AM and time in PM) are both recorded and in the right order,
- *    the day is two segments: [time in AM -> time out AM] and [time in PM -> time out PM].
- *    The lunch between them is simply not counted, and break_minutes is the real lunch length.
+ *  - When the break punches (time out AM and time in PM) are both recorded and in the right order,
+ *    the shift is two segments: [time in -> break out] and [break in -> time out].
+ *    The break between them is simply not counted, and break_minutes is the real break length.
+ *  - A night shift (the schedule ends at or before it starts, for example 19:00 to 07:00) crosses midnight:
+ *    a punch that is earlier than the one before it is on the next calendar day, and the hours are counted
+ *    from the day the shift started ($date).
  *  - Otherwise the day is one segment [time in -> time out] and the standard break
  *    ($breakMinutes) is deducted, but only when the time inside the shift reaches $breakAfterMinutes.
  *
@@ -58,6 +62,17 @@ class WorkHours
         $in = Carbon::parse($date . ' ' . $timeIn);
         $out = Carbon::parse($date . ' ' . $timeOut);
 
+        // A night shift ends the next calendar day
+        $overnight = false;
+        if ($shiftFrom && $shiftTo) {
+            $overnight = Carbon::parse($date . ' ' . $shiftTo)
+                ->lessThanOrEqualTo(Carbon::parse($date . ' ' . $shiftFrom));
+        }
+
+        if ($overnight && $out->lessThanOrEqualTo($in)) {
+            $out->addDay();
+        }
+
         // A time out that is not after the time in counts as no hours (same as before)
         if ($out->lessThanOrEqualTo($in)) {
             return [
@@ -77,23 +92,31 @@ class WorkHours
             $am = Carbon::parse($date . ' ' . $timeOutAm);
             $pm = Carbon::parse($date . ' ' . $timeInPm);
 
+            // Night shift: a break punch earlier than the one before it is after midnight
+            if ($overnight) {
+                if ($am->lessThanOrEqualTo($in)) {
+                    $am->addDay();
+                }
+                if ($pm->lessThan($am)) {
+                    $pm->addDay();
+                }
+            }
+
             if ($am->greaterThan($in) && $pm->greaterThanOrEqualTo($am) && $out->greaterThan($pm)) {
                 $segments = [[$in, $am], [$pm, $out]];
                 $lunch = self::minutesBetween($am, $pm);
             }
         }
 
-        // The scheduled shift. A shift that ends after midnight (end not later than start)
-        // is not supported yet, so it is left uncapped.
+        // The scheduled shift. A night shift (end not later than start) ends the next day.
         $start = null;
         $end = null;
         if ($shiftFrom && $shiftTo) {
-            $s = Carbon::parse($date . ' ' . $shiftFrom);
-            $e = Carbon::parse($date . ' ' . $shiftTo);
+            $start = Carbon::parse($date . ' ' . $shiftFrom);
+            $end = Carbon::parse($date . ' ' . $shiftTo);
 
-            if ($e->greaterThan($s)) {
-                $start = $s;
-                $end = $e;
+            if ($end->lessThanOrEqualTo($start)) {
+                $end->addDay();
             }
         }
 

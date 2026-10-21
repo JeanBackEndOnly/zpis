@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\EmployeeInformation;
 use App\Models\EmployeeSchedule;
+use App\Models\ScheduleBatch;
+use App\Models\ScheduleTemplate;
 use App\Models\User;
 use App\Services\Biometrics\FaceMatcher;
 use App\Services\Biometrics\FingerprintMatcher;
@@ -21,18 +23,21 @@ use Illuminate\Support\Facades\Log;
 /**
  * Attendance kiosk: an employee presses Check-In or Check-Out, then scans a fingerprint or a face.
  *
- * An employee has up to four punches a day. The kiosk keeps its two buttons and decides by itself
- * which punch a scan is (see config/attendance.php, "Lunch window"):
+ * Every shift has FOUR punches, always in this order (day shift or night shift, it does not matter):
  *
- *   Check-In, nothing yet today ............................ time_in      (Time in, AM)
- *   Check-Out, around midday, before the shift ends ........ time_out_am  (Time out, AM: going to lunch)
- *   Check-In, after the lunch time out ..................... time_in_pm   (Time in, PM: back from lunch)
- *   any other Check-Out .................................... time_out     (Time out, PM: end of the day)
+ *   1. Check-In  ........ time_in      (start of duty)
+ *   2. Check-Out ........ time_out_am  (going on break)
+ *   3. Check-In  ........ time_in_pm   (back from break)
+ *   4. Check-Out ........ time_out     (end of duty)
  *
- * The lunch scans are optional: Check-In then Check-Out still works (the standard break is then
- * deducted in the Daily Time Record). A scan sooner than the minimum wait after the last scan of
- * the day is ignored, so nobody can be double counted.
- * Without "action" the old automatic behaviour is used (first scan = time in, later scan = next punch).
+ * The kiosk keeps its two buttons. The server looks at which punches the employee already has and saves
+ * the next free one, so the break does not depend on the clock. A shift that crosses midnight (for example
+ * 7:00 PM to 7:00 AM) stays on ONE row, the row of the day the shift started, so a Check-Out at 3:00 AM
+ * finds the shift that began the evening before.
+ *
+ * A scan sooner than the minimum wait (config attendance.timeout_after_minutes, 1 minute by default) after
+ * the last punch is ignored, so nobody can be double counted.
+ * Without "action" the next free punch is saved, whatever it is.
  * The time always comes from the server clock, never from the browser.
  *
  * Error messages stay generic because this endpoint is public; details go to the log.
@@ -153,8 +158,11 @@ class AttendanceKioskController extends Controller
         }
     }
 
+    /** The four punches of a shift, in the order they are saved. */
+    private const PUNCHES = ['time_in', 'time_out_am', 'time_in_pm', 'time_out'];
+
     /**
-     * Save the next punch (time in AM, time out AM, time in PM or time out PM) for the identified employee.
+     * Save the next punch (time in, break out, break in, time out) for the identified employee.
      */
     private function record(User $user, string $method, ?int $score, ?string $requested = null): JsonResponse
     {
@@ -170,133 +178,125 @@ class AttendanceKioskController extends Controller
         $now = now();
         $today = $now->toDateString();
         $graceMinutes = (int) config('attendance.late_grace_minutes', 0);
-        $waitMinutes = (int) config('attendance.timeout_after_minutes', 5);
-        $lunchStart = Carbon::parse($today . ' ' . config('attendance.lunch_start', '11:00'));
-        $lunchEnd = Carbon::parse($today . ' ' . config('attendance.lunch_end', '14:00'));
+        $waitMinutes = max(0, (int) config('attendance.timeout_after_minutes', 1));
 
-        // The employee's schedule on this date (latest one that is already effective)
-        $template = EmployeeSchedule::with('schedule_template')
-            ->where('employee_id', $employee->id)
-            ->whereDate('effective_date', '<=', $today)
-            ->orderByDesc('effective_date')
-            ->orderByDesc('id')
-            ->first()
-            ?->schedule_template;
+        $row = null;
 
         try {
-            $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $template, $graceMinutes, $waitMinutes, $requested, $lunchStart, $lunchEnd) {
-                $row = Attendance::where('employee_id', $employee->id)
-                    ->whereDate('date', $today)
+            $action = DB::transaction(function () use (&$row, $employee, $now, $today, $method, $requested, $graceMinutes, $waitMinutes) {
+                // The newest attendance row of yesterday or today. A night shift that started yesterday
+                // evening is still on yesterday's row when the employee scans after midnight.
+                $latest = Attendance::where('employee_id', $employee->id)
+                    ->whereDate('date', '>=', $now->copy()->subDay()->toDateString())
+                    ->whereDate('date', '<=', $today)
+                    ->orderByDesc('date')
                     ->orderByDesc('id')
                     ->lockForUpdate()
                     ->first();
 
-                // No attendance yet today
+                $row = ($latest !== null && $latest->time_out === null && $this->shiftStillOpen($latest, $now))
+                    ? $latest
+                    : null;
+
+                // ---- No shift in progress: this scan can only be the first Check-In ----
                 if ($row === null) {
-                    // Check-Out pressed, but nobody checked in
+                    // Check-Out pressed, but there is no shift to close
                     if ($requested === 'time_out') {
                         return 'no_check_in';
                     }
 
-                    $late = $template !== null
-                        && $now->greaterThan(Carbon::parse($template->schedule_from)->addMinutes($graceMinutes));
+                    // Today already has its row (the database allows one row per employee per day)
+                    if ($latest !== null && $this->dateOf($latest) === $today) {
+                        $row = $latest;
 
-                    // Minutes late, counted from the start of the schedule (feeds the late deduction)
-                    $lateMinutes = $late
-                        ? max(0, (int) floor(abs(Carbon::parse($template->schedule_from)->diffInMinutes($now, false))))
-                        : 0;
+                        return 'already_done';
+                    }
+
+                    $template = $this->scheduleTemplateFor($employee->id, $today);
+                    $lateMinutes = 0;
+
+                    if ($template !== null) {
+                        $start = Carbon::parse($today . ' ' . $template->schedule_from);
+
+                        // A night shift that starts late in the evening: arriving long before the start
+                        // means the shift is the one that started yesterday evening.
+                        if ($start->getTimestamp() - $now->getTimestamp() > 12 * 3600) {
+                            $start->subDay();
+                        }
+
+                        if ($now->greaterThan($start->copy()->addMinutes($graceMinutes))) {
+                            // Minutes late, counted from the start of the schedule (feeds the late deduction)
+                            $lateMinutes = max(0, intdiv($now->getTimestamp() - $start->getTimestamp(), 60));
+                        }
+                    }
 
                     $row = Attendance::create([
                         'employee_id' => $employee->id,
                         'date' => $today,
                         'time_in' => $now->format('H:i:s'),
                         'time_in_method' => $method,
-                        'attendance_status' => $late ? 'late' : 'present',
+                        'attendance_status' => $lateMinutes > 0 ? 'late' : 'present',
                         'late_minutes' => $lateMinutes,
                     ]);
 
                     return 'time_in';
                 }
 
-                // Already timed out (PM) today: nothing more to record
-                if ($row->time_out !== null) {
-                    return 'already_done';
-                }
+                // ---- A shift is in progress: find the next free punch ----
+                $next = collect(self::PUNCHES)->first(fn (string $field) => $row->{$field} === null);
 
-                // Gone to lunch and not back yet
-                $onLunch = $row->time_out_am !== null && $row->time_in_pm === null;
+                // The next punch is a Check-In only when the employee is on break
+                $onBreak = $next === 'time_in_pm';
 
-                // Check-In pressed, but the employee is not coming back from lunch
-                if ($requested === 'time_in' && ! $onLunch) {
+                // Check-In pressed, but the employee is not coming back from break
+                if ($requested === 'time_in' && ! $onBreak) {
                     return 'already_in';
                 }
 
-                // Scanned again too soon after the last punch of the day: ignore it
-                $lastPunch = $row->time_in_pm ?? $row->time_out_am ?? $row->time_in;
-                $tooSoon = Carbon::parse($today . ' ' . $lastPunch)->diffInMinutes($now, false) < $waitMinutes;
+                // Check-Out pressed while on break: the employee has to come back first
+                if ($requested === 'time_out' && $onBreak) {
+                    return 'already_in';
+                }
 
-                // Back from lunch: Time in (PM)
-                if ($onLunch && $requested !== 'time_out') {
-                    if ($tooSoon) {
-                        return 'too_soon';
-                    }
+                // Scanned again too soon after the last punch: ignore it
+                $lastPunch = $this->lastPunchAt($row);
+                if ($now->getTimestamp() - $lastPunch->getTimestamp() < $waitMinutes * 60) {
+                    return 'too_soon';
+                }
 
+                $time = $now->format('H:i:s');
+
+                // Break: Time out (break) and Time in (after break)
+                if ($next === 'time_out_am' || $next === 'time_in_pm') {
                     $row->update([
-                        'time_in_pm' => $now->format('H:i:s'),
-                        'time_in_pm_method' => $method,
+                        $next => $time,
+                        $next . '_method' => $method,
                     ]);
 
-                    return 'time_in_pm';
+                    return $next;
                 }
 
-                if ($tooSoon) {
-                    return $requested === 'time_out' ? 'too_soon' : 'already_in';
-                }
-
-                // Check-Out: is this the lunch time out (AM) or the end of the day (PM)?
-                // It is the lunch time out when it happens inside the lunch window, the employee timed in
-                // before the window, has no lunch time out yet, and the scheduled shift has not ended.
-                // (A night shift that ends after midnight has no lunch handling.)
-                $shiftNotOver = true;
-                if ($template !== null) {
-                    $from = Carbon::parse($today . ' ' . $template->schedule_from);
-                    $to = Carbon::parse($today . ' ' . $template->schedule_to);
-                    $shiftNotOver = $to->greaterThan($from) && $now->lessThan($to);
-                }
-
-                $timedInAt = Carbon::parse($today . ' ' . $row->time_in);
-                $isLunchOut = $row->time_out_am === null
-                    && $timedInAt->lessThan($lunchStart)
-                    && $now->greaterThanOrEqualTo($lunchStart)
-                    && $now->lessThanOrEqualTo($lunchEnd)
-                    && $shiftNotOver;
-
-                if ($isLunchOut) {
-                    $row->update([
-                        'time_out_am' => $now->format('H:i:s'),
-                        'time_out_am_method' => $method,
-                    ]);
-
-                    return 'time_out_am';
-                }
-
-                // Time out (PM). Leaving before the end of the schedule counts as undertime (unless already late).
+                // End of the shift: Time out. Leaving before the end of the schedule counts as undertime
+                // (unless already late). Night shifts end the next morning, so the end is counted from the
+                // day the shift started.
                 $status = $row->attendance_status;
                 $undertimeMinutes = 0;
+                $template = $this->scheduleTemplateFor($employee->id, $this->dateOf($row));
+
                 if ($template !== null) {
-                    $from = Carbon::parse($template->schedule_from);
-                    $to = Carbon::parse($template->schedule_to);
-                    // Skip night shifts that end after midnight
-                    if ($to->greaterThan($from) && $now->lessThan($to)) {
-                        $undertimeMinutes = (int) floor(abs($now->diffInMinutes($to, false)));
-                        if ($status === 'present') {
+                    [, $end] = $this->shiftWindow($template, $this->dateOf($row));
+
+                    if ($now->lessThan($end)) {
+                        $undertimeMinutes = intdiv($end->getTimestamp() - $now->getTimestamp(), 60);
+
+                        if ($status === 'present' && $undertimeMinutes > 0) {
                             $status = 'undertime';
                         }
                     }
                 }
 
                 $row->update([
-                    'time_out' => $now->format('H:i:s'),
+                    'time_out' => $time,
                     'time_out_method' => $method,
                     'attendance_status' => $status,
                     'undertime_minutes' => $undertimeMinutes,
@@ -316,18 +316,19 @@ class AttendanceKioskController extends Controller
         }
 
         $label = fn (?string $time) => $time !== null ? Carbon::parse($time)->format('h:i A') : null;
-        $lastLabel = $label($row?->time_in_pm ?? $row?->time_out_am ?? $row?->time_in);
+        $lastLabel = $row !== null ? $label($row->time_out ?? $row->time_in_pm ?? $row->time_out_am ?? $row->time_in) : null;
+        $minutesText = $waitMinutes === 1 ? '1 minute' : $waitMinutes . ' minutes';
 
         $message = match ($action) {
-            'time_in' => 'Check-in recorded.',
-            'time_out_am' => 'Time out for lunch recorded. Please press Check-In when you are back.',
-            'time_in_pm' => 'Welcome back! Your check-in after lunch is recorded.',
-            'time_out' => 'Check-out recorded.',
-            'already_in' => $requested === 'time_in'
-                ? 'You already checked in today at ' . $label($row?->time_in) . '.'
-                : 'You already timed in at ' . $label($row?->time_in) . '. Scan again in ' . $waitMinutes . ' minutes or later to time out.',
-            'too_soon' => 'Your last scan was at ' . $lastLabel . '. Please wait at least ' . $waitMinutes . ' minutes before scanning again.',
-            'no_check_in' => 'No check-in found for today. Please press Check-In first.',
+            'time_in' => 'Check-in recorded. Press Check-Out when you go on break.',
+            'time_out_am' => 'Break time-out recorded. Please press Check-In when you are back from your break.',
+            'time_in_pm' => 'Welcome back! Your check-in after break is recorded. Press Check-Out when your shift ends.',
+            'time_out' => 'Check-out recorded. Your attendance for this shift is complete.',
+            'already_in' => $row !== null && $row->time_out_am !== null && $row->time_in_pm === null
+                ? 'You are on break since ' . $label($row->time_out_am) . '. Please press Check-In when you are back.'
+                : 'You are already checked in (last scan at ' . $lastLabel . '). Press Check-Out when you go on break or when your shift ends.',
+            'too_soon' => 'Your last scan was at ' . $lastLabel . '. Please wait at least ' . $minutesText . ' before scanning again.',
+            'no_check_in' => 'No check-in found for your shift. Please press Check-In first.',
             'already_done' => 'Your attendance for today is already complete.',
         };
 
@@ -353,6 +354,99 @@ class AttendanceKioskController extends Controller
                 ],
             ],
         ], 200);
+    }
+
+    /** The row's date as Y-m-d (the column is read as a plain string). */
+    private function dateOf(Attendance $row): string
+    {
+        return substr((string) $row->date, 0, 10);
+    }
+
+    /**
+     * The moment of the last punch of the row. Punches only store a time of day, so every punch that is
+     * earlier than the one before it belongs to the next calendar day (a night shift crossing midnight).
+     */
+    private function lastPunchAt(Attendance $row): Carbon
+    {
+        $moment = null;
+
+        foreach (self::PUNCHES as $field) {
+            if ($row->{$field} === null) {
+                continue;
+            }
+
+            $at = Carbon::parse($this->dateOf($row) . ' ' . $row->{$field});
+
+            while ($moment !== null && $at->lessThan($moment)) {
+                $at->addDay();
+            }
+
+            $moment = $at;
+        }
+
+        return $moment ?? Carbon::parse($this->dateOf($row) . ' 00:00:00');
+    }
+
+    /**
+     * Is this row still a shift in progress, so the next scan belongs to it?
+     * With a schedule: until the shift end plus the late check-out allowance.
+     * Without one: until the maximum shift length after the time in.
+     * An employee who forgot to check out is therefore not stuck on an old row the next day.
+     */
+    private function shiftStillOpen(Attendance $row, Carbon $now): bool
+    {
+        $template = $this->scheduleTemplateFor($row->employee_id, $this->dateOf($row));
+
+        if ($template !== null) {
+            [, $end] = $this->shiftWindow($template, $this->dateOf($row));
+            $limit = $end->addHours((int) config('attendance.late_checkout_hours', 4));
+        } else {
+            $limit = Carbon::parse($this->dateOf($row) . ' ' . $row->time_in)
+                ->addHours((int) config('attendance.max_shift_hours', 14));
+        }
+
+        return $now->lessThanOrEqualTo($limit);
+    }
+
+    /** Start and end of the scheduled shift that starts on $date. A shift like 19:00 to 07:00 ends the next day. */
+    private function shiftWindow(ScheduleTemplate $template, string $date): array
+    {
+        $start = Carbon::parse($date . ' ' . $template->schedule_from);
+        $end = Carbon::parse($date . ' ' . $template->schedule_to);
+
+        if ($end->lessThanOrEqualTo($start)) {
+            $end->addDay();
+        }
+
+        return [$start, $end];
+    }
+
+    /**
+     * The schedule of the employee for a shift that starts on $date: the row assigned to exactly that day
+     * (directly, or through an approved schedule request), else the latest recurring schedule already in effect.
+     */
+    private function scheduleTemplateFor(int $employeeId, string $date): ?ScheduleTemplate
+    {
+        $base = EmployeeSchedule::with('schedule_template')
+            ->where('employee_id', $employeeId)
+            ->where(function ($q) {
+                $q->whereNull('schedule_batch_id')
+                    ->orWhereHas('schedule_batch', fn ($b) => $b->where('status', ScheduleBatch::STATUS_APPROVED));
+            });
+
+        $schedule = (clone $base)
+            ->whereRaw('DATE(COALESCE(schedule_date, effective_date)) = ?', [$date])
+            ->orderByDesc('id')
+            ->first();
+
+        $schedule ??= (clone $base)
+            ->whereNull('schedule_date')
+            ->whereDate('effective_date', '<=', $date)
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->first();
+
+        return $schedule?->schedule_template;
     }
 
     private function notMatched(): JsonResponse

@@ -50,36 +50,46 @@ return [
     |--------------------------------------------------------------------------
     | Minimum wait before the next scan (minutes)
     |--------------------------------------------------------------------------
-    | A scan sooner than this after the last scan of the day is ignored.
+    | A scan sooner than this after the last punch is ignored (nobody is counted twice).
+    | 1 minute by default.
     */
-    'timeout_after_minutes' => (int) env('ATTENDANCE_TIMEOUT_AFTER_MINUTES', 5),
+    'timeout_after_minutes' => (int) env('ATTENDANCE_TIMEOUT_AFTER_MINUTES', 1),
 
     /*
     |--------------------------------------------------------------------------
-    | Lunch window
+    | The four punches of a shift (day shift or night shift)
     |--------------------------------------------------------------------------
-    | The kiosk has only Check-In and Check-Out, and decides by itself which of the
-    | four daily punches a scan is:
-    |   1st Check-In                         -> Time in (AM)
-    |   Check-Out inside this window         -> Time out (AM), going to lunch
-    |   Check-In after the lunch time out    -> Time in (PM), back from lunch
-    |   any other Check-Out                  -> Time out (PM), end of the day
-    | A Check-Out counts as the lunch time out only when the employee timed in before
-    | the window starts, has no lunch time out yet, and the shift has not ended yet.
-    |
-    |     ATTENDANCE_LUNCH_START=11:00
-    |     ATTENDANCE_LUNCH_END=14:00
+    | The kiosk has only Check-In and Check-Out. Every shift has four punches, always in this order:
+    |   1. Check-In   -> Time in
+    |   2. Check-Out  -> Time out (break)
+    |   3. Check-In   -> Time in (back from break)
+    |   4. Check-Out  -> Time out (end of the shift)
+    | The break does not depend on the time of day, so night shifts work the same way.
+    | A shift that crosses midnight stays on the row of the day it started.
     */
-    'lunch_start' => env('ATTENDANCE_LUNCH_START', '11:00'),
-    'lunch_end'   => env('ATTENDANCE_LUNCH_END', '14:00'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | How long a shift stays open (hours)
+    |--------------------------------------------------------------------------
+    | A scan after midnight belongs to the shift that started the evening before while that shift is
+    | still open. A shift stays open until its scheduled end plus "late_checkout_hours"; when the employee
+    | has no schedule it stays open "max_shift_hours" after the time in. After that a Check-In starts a
+    | new shift (so someone who forgot to check out is not stuck on the old row).
+    |
+    |     ATTENDANCE_LATE_CHECKOUT_HOURS=4
+    |     ATTENDANCE_MAX_SHIFT_HOURS=14
+    */
+    'late_checkout_hours' => (int) env('ATTENDANCE_LATE_CHECKOUT_HOURS', 4),
+    'max_shift_hours'     => (int) env('ATTENDANCE_MAX_SHIFT_HOURS', 14),
 
     /*
     |--------------------------------------------------------------------------
     | Break / lunch deduction (minutes)
     |--------------------------------------------------------------------------
     | Used by the Daily Time Record only when the employee did NOT scan out and in
-    | for lunch: this many minutes are taken off the hours worked of the day.
-    | (When both lunch scans exist, the real lunch is used instead.)
+    | for the break: this many minutes are taken off the hours worked of the day.
+    | (When both break scans exist, the real break is used instead.)
     | Set 0 to turn the deduction off.
     |
     |     ATTENDANCE_BREAK_MINUTES=60

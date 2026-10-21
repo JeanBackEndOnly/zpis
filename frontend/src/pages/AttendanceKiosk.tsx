@@ -55,9 +55,9 @@ function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice 
     case 'time_in':
       return { tone: 'success', title: 'Check-in recorded', text: message, result: data };
     case 'time_out_am':
-      return { tone: 'success', title: 'Lunch break recorded', text: message, result: data };
+      return { tone: 'success', title: 'Break time-out recorded', text: message, result: data };
     case 'time_in_pm':
-      return { tone: 'success', title: 'Back from lunch recorded', text: message, result: data };
+      return { tone: 'success', title: 'Back from break recorded', text: message, result: data };
     case 'time_out':
       return { tone: 'success', title: 'Check-out recorded', text: message, result: data };
     case 'no_check_in':
@@ -78,6 +78,18 @@ function useClock() {
   return now;
 }
 
+// The four punches of a shift, in the order they are recorded
+const punchSlots: {
+  key: 'time_in' | 'time_out_am' | 'time_in_pm' | 'time_out';
+  label: string;
+  icon: typeof LogIn;
+}[] = [
+  { key: 'time_in', label: 'Time in', icon: LogIn },
+  { key: 'time_out_am', label: 'Break out', icon: LogOut },
+  { key: 'time_in_pm', label: 'Break in', icon: LogIn },
+  { key: 'time_out', label: 'Time out', icon: LogOut },
+];
+
 function NoticeCard({ notice }: { notice: Notice }) {
   const { result } = notice;
   const style = toneStyles[notice.tone];
@@ -97,18 +109,21 @@ function NoticeCard({ notice }: { notice: Notice }) {
 
           {result.attendance && (
             <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-white/70 p-3 text-sm">
-              <div>
-                <dt className="flex items-center justify-center gap-1 text-gray-500">
-                  <LogIn className="h-3.5 w-3.5" /> Check-in
-                </dt>
-                <dd className="mt-0.5 text-base font-semibold text-gray-900">{result.attendance.time_in ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="flex items-center justify-center gap-1 text-gray-500">
-                  <LogOut className="h-3.5 w-3.5" /> Check-out
-                </dt>
-                <dd className="mt-0.5 text-base font-semibold text-gray-900">{result.attendance.time_out ?? '—'}</dd>
-              </div>
+              {punchSlots.map((slot) => {
+                const value = result.attendance?.[slot.key] ?? null;
+                const justSaved = result.action === slot.key;
+                return (
+                  <div
+                    key={slot.key}
+                    className={`rounded-lg px-1 py-1 ${justSaved ? 'bg-white ring-2 ring-current' : ''}`}
+                  >
+                    <dt className="flex items-center justify-center gap-1 text-gray-500">
+                      <slot.icon className="h-3.5 w-3.5" /> {slot.label}
+                    </dt>
+                    <dd className="mt-0.5 text-base font-semibold text-gray-900">{value ?? '—'}</dd>
+                  </div>
+                );
+              })}
             </dl>
           )}
 
@@ -139,7 +154,7 @@ const modeButtons: {
   {
     id: 'time_in',
     label: 'Check-In',
-    hint: 'Arriving for duty',
+    hint: 'Start of duty / back from break',
     icon: LogIn,
     idle: 'border-gray-200 bg-white text-gray-800 hover:border-green-300 hover:bg-green-50',
     active: 'border-green-600 bg-green-600 text-white shadow-md',
@@ -147,7 +162,7 @@ const modeButtons: {
   {
     id: 'time_out',
     label: 'Check-Out',
-    hint: 'Leaving duty',
+    hint: 'Going on break / end of duty',
     icon: LogOut,
     idle: 'border-gray-200 bg-white text-gray-800 hover:border-red-300 hover:bg-red-50',
     active: 'border-red-600 bg-red-600 text-white shadow-md',
@@ -306,7 +321,7 @@ export default function AttendanceKiosk() {
             <div className="min-w-0">
               <h1 className="text-lg font-semibold tracking-tight text-gray-900 sm:text-xl">Attendance</h1>
               <p className="mt-0.5 hidden text-sm text-gray-500 sm:block">
-                Choose Check-In or Check-Out, then verify your identity.
+                Choose Check-In or Check-Out, then verify your identity. Four scans per shift: time in, break out, break in, time out.
               </p>
             </div>
             <Button
