@@ -424,6 +424,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                   ['Hours worked', formatMinutes(dtr.totals.worked_minutes)],
                   ['Late', `${dtr.totals.late_count}× · ${formatMinutes(dtr.totals.late_minutes)}`],
                   ['Undertime', `${dtr.totals.undertime_count}× · ${formatMinutes(dtr.totals.undertime_minutes)}`],
+                  ['Overtime', formatMinutes(dtr.totals.overtime_minutes)],
                   ['Leave days', String(dtr.totals.leave_days)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-gray-50 px-3 py-2">
@@ -445,12 +446,13 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                   <th className="px-4 py-3">Hours</th>
                   <th className="px-4 py-3">Late</th>
                   <th className="px-4 py-3">Undertime</th>
+                  <th className="px-4 py-3">Overtime</th>
                   <th className="px-4 py-3">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
                 ) : dtr ? (
                   dtr.rows.map((row) => (
                     <tr
@@ -463,6 +465,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                       <td className="px-4 py-2.5">{formatMinutes(row.worked_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.late_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.undertime_minutes)}</td>
+                      <td className="px-4 py-2.5">{formatMinutes(row.overtime_minutes)}</td>
                       <td className="px-4 py-2.5">
                         <AttendanceStatusBadge status={row.status} />
                         {row.is_edited && <span className="ml-2 text-xs text-gray-500" title={row.edit_remark ?? undefined}>Edited</span>}
@@ -470,7 +473,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                     </tr>
                   ))
                 ) : (
-                  <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
                 )}
               </tbody>
             </table>

@@ -70,6 +70,7 @@ export interface DtrRow {
   late_minutes: number;
   undertime_minutes: number;
   worked_minutes: number | null;
+  overtime_minutes: number; // approved overtime requests of that day, in minutes
   is_edited: boolean;
   edit_remark: string | null;
 }
@@ -82,6 +83,7 @@ export interface DtrTotals {
   undertime_minutes: number;
   leave_days: number;
   worked_minutes: number;
+  overtime_minutes: number; // total approved overtime of the period, in minutes
 }
 
 export interface Dtr {

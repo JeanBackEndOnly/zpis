@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * Account Settings > Employment Details for the signed-in Admin user.
  *
- * The admin edits their own government IDs and address. The organisational
+ * The admin edits their own government IDs and address. The organizational
  * part (employee ID, status, department, unit, position, date hired) is shown
  * read-only and is changed through Manage Employee Profile instead.
  *

@@ -12,9 +12,12 @@ import {
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
+import { toIso } from '../../lib/dateRange';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { dashboardService } from '../../services/admin/dashboardService';
+import { myScheduleService } from '../../services/admin/myScheduleService';
 import type { DashboardSummary } from '../../types/admin/dashboard';
+import type { MyShift } from '../../types/hr/schedule';
 
 const roleLabels: Record<string, string> = {
   admin: 'Admin',
@@ -86,6 +89,9 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState('');
+  const [shift, setShift] = useState<MyShift | null>(null);
+  const [hasProfile, setHasProfile] = useState(true);
+  const [shiftLoaded, setShiftLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,6 +99,19 @@ export default function Dashboard() {
       .summary()
       .then((res) => !cancelled && setSummary(res.data))
       .catch((err) => !cancelled && setError(getErrorMessage(err)));
+
+    // Today's official (approved) shift. If this fails the rest of the page still works.
+    const today = toIso(new Date());
+    myScheduleService
+      .get({ date_from: today, date_to: today })
+      .then((res) => {
+        if (cancelled) return;
+        setShift(res.data.days[0]?.shift ?? null);
+        setHasProfile(res.data.has_profile);
+      })
+      .catch(() => undefined)
+      .finally(() => !cancelled && setShiftLoaded(true));
+
     return () => {
       cancelled = true;
     };
@@ -109,6 +128,44 @@ export default function Dashboard() {
       </div>
 
       {error && <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+
+      <section className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h3 className="flex items-center gap-2 font-semibold text-gray-900">
+            <CalendarClock className="h-4 w-4 text-gray-400" />
+            My schedule today
+          </h3>
+          <Link to="/admin/my-schedule" className="shrink-0 text-sm text-red-600 hover:underline">
+            My schedule
+          </Link>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-xs text-gray-500">
+              {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </p>
+            {!shiftLoaded ? (
+              <p className="text-sm text-gray-400">Loading...</p>
+            ) : !hasProfile ? (
+              <p className="text-sm font-medium text-gray-900">
+                Employment Details not saved yet. Complete them in Account Settings to see your schedule.
+              </p>
+            ) : shift ? (
+              <p className="text-sm font-medium text-gray-900">
+                {shift.schedule_name} · {shift.time}
+              </p>
+            ) : (
+              <p className="text-sm font-medium text-gray-900">Off today</p>
+            )}
+          </div>
+          {shift && (
+            <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-gray-600 ring-1 ring-inset ring-gray-200">
+              {shift.shift}
+            </span>
+          )}
+        </div>
+      </section>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

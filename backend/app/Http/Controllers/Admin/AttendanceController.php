@@ -7,6 +7,7 @@ use App\Models\Attendance;
 use App\Models\EmployeeInformation;
 use App\Models\LeaveDate;
 use App\Models\LeaveDetail;
+use App\Models\OvertimeDetail;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -151,6 +152,18 @@ class AttendanceController extends Controller
                 ->map(fn ($d) => $d->leave_date->format('Y-m-d'))
                 ->flip();
 
+            // Approved overtime requests of the employee, in minutes per day.
+            // Only requests with the status "approved" count (pending, disapproved and cancelled ones do not).
+            $overtimeMinutes = OvertimeDetail::query()
+                ->without('endorser')
+                ->select(['overtime_date', 'total_hours'])
+                ->where('employee_id', $employee->id)
+                ->where('overtime_status', OvertimeDetail::STATUS_APPROVED)
+                ->whereBetween('overtime_date', [$from->toDateString(), $to->toDateString()])
+                ->get()
+                ->groupBy(fn (OvertimeDetail $overtime) => $overtime->overtime_date->format('Y-m-d'))
+                ->map(fn ($group) => (int) round($group->sum('total_hours') * 60));
+
             $rows = [];
             $totals = [
                 'days_present'      => 0,
@@ -160,6 +173,7 @@ class AttendanceController extends Controller
                 'undertime_minutes' => 0,
                 'leave_days'        => 0,
                 'worked_minutes'    => 0,
+                'overtime_minutes'  => 0,
             ];
 
             foreach (CarbonPeriod::create($from, $to) as $day) {
@@ -188,6 +202,9 @@ class AttendanceController extends Controller
                     $totals['leave_days']++;
                 }
 
+                $overtime = (int) ($overtimeMinutes->get($date) ?? 0);
+                $totals['overtime_minutes'] += $overtime;
+
                 $rows[] = [
                     'date'              => $date,
                     'day'               => $day->format('D'),
@@ -199,6 +216,7 @@ class AttendanceController extends Controller
                     'late_minutes'      => (int) ($log?->late_minutes ?? 0),
                     'undertime_minutes' => (int) ($log?->undertime_minutes ?? 0),
                     'worked_minutes'    => $worked,
+                    'overtime_minutes'  => $overtime,
                     'is_edited'         => (bool) ($log?->is_edited ?? false),
                     'edit_remark'       => $log?->edit_remark,
                 ];

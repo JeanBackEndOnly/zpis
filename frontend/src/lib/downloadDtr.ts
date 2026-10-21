@@ -94,7 +94,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin, bottom: 14 },
-    head: [['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Remarks']],
+    head: [['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Overtime', 'Remarks']],
     body: dtr.rows.map((row) => [
       shortDate(row.date),
       row.day,
@@ -103,6 +103,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
       formatMinutes(row.worked_minutes),
       formatMinutes(row.late_minutes),
       formatMinutes(row.undertime_minutes),
+      formatMinutes(row.overtime_minutes),
       rowRemarks(row),
     ]),
     foot: [
@@ -111,6 +112,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
         formatMinutes(t.worked_minutes),
         formatMinutes(t.late_minutes),
         formatMinutes(t.undertime_minutes),
+        formatMinutes(t.overtime_minutes),
         '',
       ],
     ],
@@ -119,7 +121,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
     styles: { font: 'helvetica', fontSize: 8, cellPadding: 0.75, lineColor: [34, 34, 34], lineWidth: 0.15, textColor: 17, halign: 'center' },
     headStyles: { fillColor: [233, 233, 233], textColor: 17, fontStyle: 'bold', fontSize: 7.5 },
     footStyles: { fillColor: [233, 233, 233], textColor: 17, fontStyle: 'bold' },
-    columnStyles: { 7: { halign: 'left' } },
+    columnStyles: { 8: { halign: 'left' } },
     didParseCell: (data) => {
       // shade weekends that have no log
       if (data.section === 'body') {
@@ -148,6 +150,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
     ['Late:', `${t.late_count}x`],
     ['Undertime:', `${t.undertime_count}x`],
     ['Leave days:', String(t.leave_days)],
+    ['Overtime:', formatMinutes(t.overtime_minutes)],
   ];
   let sx = margin;
   summary.forEach(([label, value]) => {
@@ -210,7 +213,7 @@ export function downloadDtrCsv(dtr: Dtr) {
     ['Unit / Section', dtr.employee.unit_section?.unit_section_name ?? ''],
     ['Position', dtr.employee.position?.position_title ?? ''],
     [],
-    ['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Remarks'],
+    ['Date', 'Day', 'Time in', 'Time out', 'Hours', 'Late', 'Undertime', 'Overtime', 'Remarks'],
     ...dtr.rows.map((row) => [
       row.date.slice(0, 10),
       row.day,
@@ -219,14 +222,26 @@ export function downloadDtrCsv(dtr: Dtr) {
       formatMinutes(row.worked_minutes),
       formatMinutes(row.late_minutes),
       formatMinutes(row.undertime_minutes),
+      formatMinutes(row.overtime_minutes),
       rowRemarks(row),
     ]),
-    ['TOTAL', '', '', '', formatMinutes(t.worked_minutes), formatMinutes(t.late_minutes), formatMinutes(t.undertime_minutes), ''],
+    [
+      'TOTAL',
+      '',
+      '',
+      '',
+      formatMinutes(t.worked_minutes),
+      formatMinutes(t.late_minutes),
+      formatMinutes(t.undertime_minutes),
+      formatMinutes(t.overtime_minutes),
+      '',
+    ],
     [],
     ['Days present', t.days_present],
     ['Late (count)', t.late_count],
     ['Undertime (count)', t.undertime_count],
     ['Leave days', t.leave_days],
+    ['Overtime (approved)', formatMinutes(t.overtime_minutes)],
   ];
 
   // BOM so Excel reads the "—" and accented characters correctly

@@ -76,6 +76,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
           <td class="c">${escapeHtml(formatMinutes(row.worked_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.late_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.undertime_minutes))}</td>
+          <td class="c">${escapeHtml(formatMinutes(row.overtime_minutes))}</td>
           <td>${escapeHtml(remarks)}</td>
         </tr>`;
     })
@@ -164,11 +165,12 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
       <tr>
         <th style="width:12%">Date</th>
         <th style="width:8%">Day</th>
-        <th style="width:14%">Time in</th>
-        <th style="width:14%">Time out</th>
-        <th style="width:11%">Hours</th>
-        <th style="width:10%">Late</th>
-        <th style="width:11%">Undertime</th>
+        <th style="width:12%">Time in</th>
+        <th style="width:12%">Time out</th>
+        <th style="width:10%">Hours</th>
+        <th style="width:9%">Late</th>
+        <th style="width:10%">Undertime</th>
+        <th style="width:10%">Overtime</th>
         <th>Remarks</th>
       </tr>
     </thead>
@@ -179,6 +181,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
         <td class="c">${escapeHtml(formatMinutes(t.worked_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.late_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.undertime_minutes))}</td>
+        <td class="c">${escapeHtml(formatMinutes(t.overtime_minutes))}</td>
         <td></td>
       </tr>
     </tfoot>
@@ -189,8 +192,9 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
     <span><b>Late:</b> ${t.late_count}×</span>
     <span><b>Undertime:</b> ${t.undertime_count}×</span>
     <span><b>Leave days:</b> ${t.leave_days}</span>
+    <span><b>Overtime:</b> ${escapeHtml(formatMinutes(t.overtime_minutes))}</span>
   </div>
-  <div class="legend">Days with no time in / time out are shown as “—”. “Edited” means the record was corrected by HR.</div>
+  <div class="legend">Days with no time in / time out are shown as “—”. “Edited” means the record was corrected by HR. Overtime is the approved overtime requests of that day.</div>
 
   <p class="cert">
     I CERTIFY on my honor that the above is a true and correct report of the hours of work performed,
