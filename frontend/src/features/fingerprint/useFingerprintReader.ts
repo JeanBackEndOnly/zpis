@@ -19,7 +19,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   - a failed start, a lost agent, a missing reader or a failed SDK download are retried
  *     automatically, with no limit,
  *   - the reader is restarted when it is plugged back in,
- *   - the kiosk skips clearly bad scans (up to 2 in a row), enrollment skips up to 6 in a row.
+ *   - the kiosk NEVER drops a real finger scan (only a scan of an EMPTY sensor is skipped, never twice in a row);
+ *     a poor scan is simply sent to the server, which answers 'not recognised' and the person scans again.
+ *     Enrollment skips clearly bad scans (up to 6 in a row) so only good samples are saved.
  */
 
 // The SDK is loaded from YOUR OWN server first (frontend/public/vendor), then from CDNs as a fallback.
@@ -48,7 +50,8 @@ const SETTLE_MS = 500;
 const IDLE_STOP_MS = 5 * 60 * 1000;
 // A reader session that has shown NO activity for this long is restarted quietly.
 // (Long on purpose: every restart is a moment where a finger would be missed.)
-const STALE_SESSION_MS = 30 * 1000;
+// (2 minutes: a screen that opens already re-arms an idle session, so this is only a safety net)
+const STALE_SESSION_MS = 120 * 1000;
 // A screen that opens finds the reader session idle for longer than this: the session is re-armed first.
 // (A session that nobody used for a while can be dead without any error, so it is not trusted.)
 const REARM_IDLE_MS = 8 * 1000;
@@ -65,11 +68,14 @@ const RETRY_OTHER_MS = 5000;
 // While the helper stays broken, retries slow down by this much each time, up to the maximum
 const RETRY_BACKOFF_STEP_MS = 3000;
 const RETRY_MAX_MS = 30000;
-// The reader reports quality just before or just after the image: pair them within this time
-const QUALITY_WINDOW_MS = 1500;
+// The reader reports quality just before the image: pair them only within this short time
+// (a long window let an old 'no image' / 'too light' report get attached to the NEXT real scan and drop it)
+const QUALITY_WINDOW_MS = 400;
+// A quality report that arrives this soon after an image was already decided belongs to THAT image: ignore it
+const QUALITY_LATE_MS = 600;
 // How long to wait for a quality report that comes after the image (kept short: faster reading)
 const QUALITY_WAIT_MS = 100;
-// How many clearly bad scans in a row are skipped on the kiosk before one is accepted anyway
+// How many empty-sensor scans in a row are skipped on the kiosk before one is accepted anyway
 const MAX_SKIPPED_BAD = 2;
 // Enrollment is stricter: a poor scan saved at enrollment hurts every later match, so more are rejected
 const MAX_SKIPPED_BAD_ENROLL = 6;
@@ -108,16 +114,9 @@ const BAD_QUALITY = new Set([
   'toofast',
 ]);
 
-// Kiosk: clearly unusable scans are skipped too (a poor scan only fails to match and wastes seconds),
-// but never more than MAX_SKIPPED_BAD in a row, so the reader never looks dead.
-const KIOSK_BAD_QUALITY = new Set([
-  'noimage',
-  'toolight',
-  'pressuretoolight',
-  'toosmall',
-  'notenoughfeatures',
-  'lowcontrast',
-]);
+// Kiosk: only a scan of an EMPTY sensor is skipped. Every real finger scan (even a weak one) is sent to the
+// server, so a person is never silently ignored; if it does not match they get a message and scan again.
+const EMPTY_ONLY = new Set(['noimage']);
 
 function qualityKey(quality: string): string {
   return quality.replace(/[^a-z]/gi, '').toLowerCase();
@@ -656,7 +655,7 @@ if (typeof window !== 'undefined') {
 const NO_DIAGNOSTICS: ReaderDiagnostics = { images: 0, qualityReports: 0, lastQuality: null, lastError: null };
 
 export interface ReaderOptions {
-  /** Kiosk: skip only a few clearly bad scans in a row, then use the next one. */
+  /** Kiosk: skip only a scan of an empty sensor (never twice in a row), use every real finger scan. */
   acceptFirst?: boolean;
 }
 
@@ -686,6 +685,8 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
   const pendingSample = useRef<{ raw: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   // How many clearly bad scans in a row were skipped
   const badStreak = useRef(0);
+  // When the last image was decided (kept or skipped): a quality report right after it belongs to it
+  const lastDecisionAt = useRef(0);
   // The latest status, for the timers
   const statusRef = useRef<ReaderStatus>('loading');
 
@@ -701,9 +702,10 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
     // Keep the image unless it is clearly unusable (and not more than the allowed skips in a row).
     function decide(raw: string, quality: string | null) {
       if (cancelled) return;
+      lastDecisionAt.current = Date.now();
 
       const kiosk = acceptFirstRef.current;
-      const skipSet = kiosk ? KIOSK_BAD_QUALITY : BAD_QUALITY;
+      const skipSet = kiosk ? EMPTY_ONLY : BAD_QUALITY;
       const maxSkips = kiosk ? MAX_SKIPPED_BAD : MAX_SKIPPED_BAD_ENROLL;
       if (quality !== null && skipSet.has(qualityKey(quality)) && badStreak.current < maxSkips) {
         badStreak.current += 1;
@@ -792,6 +794,9 @@ export function useFingerprintReader(options: ReaderOptions = {}) {
           decide(raw, quality);
           return;
         }
+
+        // Quality arrived late for an image that was already decided: it must not touch the next scan
+        if (Date.now() - lastDecisionAt.current < QUALITY_LATE_MS) return;
 
         // Quality arrived first: remember it for the image that follows
         recentQuality.current = { value: quality, at: Date.now() };

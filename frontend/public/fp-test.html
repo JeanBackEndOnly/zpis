@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fingerprint reader test</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 20px; max-width: 760px; }
+  button { padding: 10px 16px; margin-right: 8px; font-size: 15px; cursor: pointer; }
+  #status { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: #f3f4f6; font-weight: 600; }
+  #log { background: #111; color: #9fef9f; padding: 12px; border-radius: 8px; height: 320px; overflow: auto;
+         font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  #img { margin-top: 12px; max-width: 260px; border: 1px solid #ccc; border-radius: 8px; display: none; }
+  .bad { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<h2>Fingerprint reader test</h2>
+<p>Close the kiosk / enrollment tabs first (only one page can use the reader). Press <b>Start</b>, then place a finger.</p>
+<button id="start">Start</button>
+<button id="stop">Stop</button>
+<button id="clear">Clear log</button>
+<div id="status">Loading...</div>
+<img id="img" alt="Last scan">
+<div id="log"></div>
+
+<script src="/vendor/websdk.client.ui.min.js"></script>
+<script src="/vendor/fingerprint.sdk.min.js"></script>
+<script>
+  var logEl = document.getElementById('log');
+  var statusEl = document.getElementById('status');
+  var imgEl = document.getElementById('img');
+  var api = null, readerUid, scans = 0, t0 = Date.now();
+
+  function log(msg, bad) {
+    var s = ((Date.now() - t0) / 1000).toFixed(2).padStart(7) + 's  ' + msg + '\n';
+    var span = document.createElement('span');
+    if (bad) span.className = 'bad';
+    span.textContent = s;
+    logEl.appendChild(span);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function setStatus(t) { statusEl.textContent = t; }
+
+  function init() {
+    if (!window.Fingerprint) {
+      setStatus('SDK files not loaded. Check frontend/public/vendor.');
+      log('window.Fingerprint is missing', true);
+      return;
+    }
+    api = new Fingerprint.WebApi();
+
+    api.onCommunicationFailed = function () { log('COMMUNICATION FAILED (helper connection lost)', true); setStatus('Helper connection lost'); };
+    api.onDeviceConnected = function (e) { log('device connected: ' + e.deviceUid); };
+    api.onDeviceDisconnected = function (e) { log('device DISCONNECTED: ' + e.deviceUid, true); };
+    api.onAcquisitionStarted = function () { log('acquisition started'); };
+    api.onAcquisitionStopped = function () { log('acquisition stopped'); };
+    api.onErrorOccurred = function (e) { log('reader ERROR 0x' + (Number(e.error) >>> 0).toString(16), true); };
+    api.onQualityReported = function (e) { log('quality: ' + (Fingerprint.QualityCode[e.quality] || e.quality)); };
+    api.onSamplesAcquired = function (e) {
+      scans++;
+      try {
+        var list = typeof e.samples === 'string' ? JSON.parse(e.samples) : e.samples;
+        var first = list[0];
+        var data = (first && typeof first === 'object') ? (first.Data || first.data) : first;
+        imgEl.src = 'data:image/png;base64,' + Fingerprint.b64UrlTo64(data);
+        imgEl.style.display = 'block';
+        log('IMAGE RECEIVED (#' + scans + ')');
+        setStatus('Scan #' + scans + ' received. The reader works.');
+      } catch (err) {
+        log('could not read the image: ' + err, true);
+      }
+    };
+
+    api.enumerateDevices().then(function (list) {
+      log('readers found: ' + JSON.stringify(list));
+      if (!list.length) { setStatus('No reader found'); log('no reader found', true); return; }
+      readerUid = list[0];
+      setStatus('Reader found. Press Start.');
+    }, function (err) {
+      setStatus('Helper did not answer');
+      log('enumerateDevices failed: ' + (err && (err.message || err)), true);
+    });
+  }
+
+  document.getElementById('start').onclick = function () {
+    if (!api) return;
+    log('starting...');
+    api.startAcquisition(Fingerprint.SampleFormat.PngImage, readerUid).then(function () {
+      setStatus('Waiting for a finger... place it on the reader');
+      log('start OK, waiting for a finger');
+    }, function (err) {
+      setStatus('Start failed');
+      log('startAcquisition failed: ' + (err && (err.message || err)), true);
+    });
+  };
+  document.getElementById('stop').onclick = function () {
+    if (!api) return;
+    api.stopAcquisition(readerUid).then(function () { log('stop OK'); setStatus('Stopped'); },
+      function (err) { log('stop failed: ' + (err && (err.message || err)), true); });
+  };
+  document.getElementById('clear').onclick = function () { logEl.textContent = ''; };
+
+  window.addEventListener('load', init);
+</script>
+</body>
+</html>
