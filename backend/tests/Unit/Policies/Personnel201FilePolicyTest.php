@@ -95,19 +95,20 @@ class Personnel201FilePolicyTest extends TestCase
         );
     }
 
-    public function test_head_and_employee_can_add_to_their_own_201_file(): void
+    // Payroll staff are normal employees, so they have a My 201 File too (payroll step F1)
+    public function test_head_employee_and_payroll_can_add_to_their_own_201_file(): void
     {
         $this->assertOnlyTheseRoles(
-            [User::ROLE_HEAD, User::ROLE_EMPLOYEE],
+            [User::ROLE_HEAD, User::ROLE_EMPLOYEE, User::ROLE_PAYROLL],
             fn (User $u) => $this->policy->createOwn($u),
             'createOwn'
         );
     }
 
-    public function test_head_and_employee_can_change_only_their_own_editable_document_types(): void
+    public function test_head_employee_and_payroll_can_change_only_their_own_editable_document_types(): void
     {
         foreach (Personnel201File::OWN_EDITABLE_TYPES as $type) {
-            foreach ([User::ROLE_HEAD, User::ROLE_EMPLOYEE] as $role) {
+            foreach ([User::ROLE_HEAD, User::ROLE_EMPLOYEE, User::ROLE_PAYROLL] as $role) {
                 $user = $this->userWithRole($role, 500);
                 $file = $this->file($type, $role, 500);
 
@@ -117,10 +118,10 @@ class Personnel201FilePolicyTest extends TestCase
         }
     }
 
-    public function test_contracts_and_government_ids_are_locked_for_head_and_employee(): void
+    public function test_contracts_and_government_ids_are_locked_for_head_employee_and_payroll(): void
     {
         foreach (['employment_contract', 'prescreening_requirements', 'communication', 'license_eligibility'] as $type) {
-            foreach ([User::ROLE_HEAD, User::ROLE_EMPLOYEE] as $role) {
+            foreach ([User::ROLE_HEAD, User::ROLE_EMPLOYEE, User::ROLE_PAYROLL] as $role) {
                 $user = $this->userWithRole($role, 500);
                 $file = $this->file($type, $role, 500);
 
@@ -131,21 +132,23 @@ class Personnel201FilePolicyTest extends TestCase
         }
     }
 
-    public function test_head_and_employee_cannot_touch_someone_elses_document_or_an_old_version(): void
+    public function test_head_employee_and_payroll_cannot_touch_someone_elses_document_or_an_old_version(): void
     {
-        $user = $this->userWithRole(User::ROLE_EMPLOYEE, 500);
+        foreach ([User::ROLE_HEAD, User::ROLE_EMPLOYEE, User::ROLE_PAYROLL] as $role) {
+            $user = $this->userWithRole($role, 500);
 
-        $this->assertFalse($this->policy->viewOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)));
-        $this->assertFalse($this->policy->updateOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)));
-        $this->assertFalse($this->policy->deleteOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)));
+            $this->assertFalse($this->policy->viewOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)), "{$role} must not view another's file.");
+            $this->assertFalse($this->policy->updateOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)), "{$role} must not edit another's file.");
+            $this->assertFalse($this->policy->deleteOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 999)), "{$role} must not remove another's file.");
 
-        // an older version (already replaced) is history
-        $this->assertFalse($this->policy->updateOwn($user, $this->file('certification', User::ROLE_EMPLOYEE, 500, 12)));
+            // an older version (already replaced) is history
+            $this->assertFalse($this->policy->updateOwn($user, $this->file('certification', $role, 500, 12)));
+        }
     }
 
-    public function test_admin_hr_payroll_and_unknown_roles_have_no_my_201_file_access(): void
+    public function test_admin_hr_and_unknown_roles_have_no_my_201_file_access(): void
     {
-        foreach ([User::ROLE_ADMIN, User::ROLE_HR, User::ROLE_PAYROLL, 'unknown_role'] as $index => $role) {
+        foreach ([User::ROLE_ADMIN, User::ROLE_HR, 'unknown_role'] as $role) {
             $user = $this->userWithRole($role, 500);
             $file = $this->file('certification', $role, 500);
 

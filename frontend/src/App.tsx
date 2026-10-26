@@ -6,6 +6,8 @@ import HeadLayout from './components/head/HeadLayout';
 import { headPages } from './components/head/headNav';
 import HrLayout from './components/hr/HrLayout';
 import { hrPages } from './components/hr/hrNav';
+import PayrollLayout from './components/payroll/PayrollLayout';
+import { payrollPages } from './components/payroll/payrollNav';
 import { ToastProvider } from './components/Toast/ToastProvider';
 import { AuthProvider } from './features/auth/AuthProvider';
 import RequireAuth from './features/auth/RequireAuth';
@@ -77,6 +79,7 @@ import EmployeeMyLeave from './pages/employee/MyLeave';
 import EmployeeMyOvertime from './pages/employee/MyOvertime';
 import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
 import EmployeeMySchedule from './pages/employee/MySchedule';
+import PayrollHome from './pages/payroll/Dashboard';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -270,6 +273,26 @@ export default function App() {
                   .map((page) => (
                     <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                   ))}
+              </Route>
+            </Route>
+
+            {/* Payroll portal (F1): the employee pages + the Payslip group + the Payroll group.
+                Payroll pages not built yet show "coming soon" (see payrollPages). */}
+            <Route element={<RequireAuth roles={['payroll']} />}>
+              <Route path="/payroll" element={<PayrollLayout />}>
+                <Route index element={<PayrollHome />} />
+
+                {/* Same pages as an Employee (the backend lets Payroll use the /employee routes) */}
+                <Route path="my-leave" element={<EmployeeMyLeave />} />
+                <Route path="my-overtime" element={<EmployeeMyOvertime />} />
+                <Route path="my-schedule" element={<EmployeeMySchedule />} />
+                <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
+                <Route path="account-settings" element={<EmployeeAccountSettings />} />
+
+                {/* Payslip group + Payroll group: switched on step by step */}
+                {payrollPages.map((page) => (
+                  <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
+                ))}
               </Route>
             </Route>
 

@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Announcement;
 use App\Models\Attendance;
 use App\Models\AuditLog;
+use App\Models\Deduction;
 use App\Models\Department;
 use App\Models\EmployeeInformation;
 use App\Models\LeaveDetail;
 use App\Models\OvertimeDetail;
+use App\Models\PayrollDetail;
+use App\Models\PayrollPeriod;
 use App\Models\Personnel201File;
 use App\Models\Position;
 use App\Models\UnitSection;
@@ -24,6 +27,7 @@ use Illuminate\Support\Facades\Validator;
 /**
  * GET /admin/audit-logs   (admin only, see the "admin" middleware on the route group)
  * Every user's activity log, including admin activity.
+ * Payroll actions are logged under the module "payroll" (filter: ?module=payroll).
  */
 class AuditLogController extends Controller
 {
@@ -39,6 +43,9 @@ class AuditLogController extends Controller
         LeaveDetail::class        => 'Leave request',
         OvertimeDetail::class     => 'Overtime request',
         Attendance::class         => 'Attendance',
+        PayrollPeriod::class      => 'Payroll period',
+        PayrollDetail::class      => 'Payroll result',
+        Deduction::class          => 'Deduction',
     ];
 
     /**
@@ -166,6 +173,10 @@ class AuditLogController extends Controller
                 $query->with('employee_information.user');
             } elseif ($type === EmployeeInformation::class) {
                 $query->with('user');
+            } elseif ($type === PayrollDetail::class) {
+                $query->with(['employee.user', 'period']);
+            } elseif ($type === Deduction::class) {
+                $query->with('employee.user');
             }
 
             foreach ($query->whereKey($ids)->get() as $record) {
@@ -189,8 +200,18 @@ class AuditLogController extends Controller
             $record instanceof LeaveDetail,
             $record instanceof OvertimeDetail,
             $record instanceof Attendance         => $this->employeeName($record->employee_information),
+            $record instanceof PayrollPeriod      => $this->periodName($record),
+            $record instanceof PayrollDetail      => $this->employeeName($record->employee)
+                . ($record->period ? ' · ' . $this->periodName($record->period) : ''),
+            $record instanceof Deduction          => $this->employeeName($record->employee),
             default                               => '#' . $record->getKey(),
         };
+    }
+
+    // "Jun 1 - Jun 15, 2026"
+    private function periodName(PayrollPeriod $period): string
+    {
+        return $period->period_start->format('M j') . ' - ' . $period->period_end->format('M j, Y');
     }
 
     private function employeeName(?EmployeeInformation $employee): string

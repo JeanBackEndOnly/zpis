@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Employee;
 
+use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -10,12 +11,14 @@ use Illuminate\Foundation\Http\FormRequest;
  * Accepted: contact number, address and emergency contact.
  * Everything else (name, government IDs, department, position, status, salary...) is HR-only,
  * so it is never validated here and the controller ignores it even if it is sent.
+ *
+ * Payroll staff are normal employees, so the Payroll role uses the same limited form (step F1).
  */
 class UpdateOwnPersonnelRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isEmployee() === true;
+        return $this->user()?->hasRole(User::ROLE_EMPLOYEE, User::ROLE_PAYROLL) === true;
     }
 
     /**

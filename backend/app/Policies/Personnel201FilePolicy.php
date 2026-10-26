@@ -42,20 +42,20 @@ class Personnel201FilePolicy
         return $this->manageFile($user, $file);
     }
 
-    // Head and Employee: My 201 File. They may view / download documents of their OWN 201 file.
+    // Head, Employee and Payroll: My 201 File. They may view / download documents of their OWN 201 file.
     public function viewOwn(User $user, Personnel201File $file): bool
     {
         return $this->ownsFile($user, $file);
     }
 
-    // Head and Employee: add a document to their OWN 201 file (any document type).
+    // Head, Employee and Payroll: add a document to their OWN 201 file (any document type).
     // The controller always uses the signed-in user's own employee record.
     public function createOwn(User $user): bool
     {
-        return $user->isHead() || $user->isEmployee();
+        return $this->usesOwnFile($user);
     }
 
-    // Head and Employee: replace / edit their OWN document, only for the types they are allowed to
+    // Head, Employee and Payroll: replace / edit their OWN document, only for the types they are allowed to
     // change (certification, training certificates, academic TOR / diploma, medical certificate).
     // Contracts and government IDs / NBI stay locked until HR changes them.
     public function updateOwn(User $user, Personnel201File $file): bool
@@ -65,7 +65,7 @@ class Personnel201FilePolicy
             && Personnel201File::isOwnEditableType($file->file_type);
     }
 
-    // Head and Employee: remove their OWN document, same rule as updateOwn
+    // Head, Employee and Payroll: remove their OWN document, same rule as updateOwn
     public function deleteOwn(User $user, Personnel201File $file): bool
     {
         return $this->updateOwn($user, $file);
@@ -121,9 +121,15 @@ class Personnel201FilePolicy
         return in_array($employee->user?->user_role, User::HR_MANAGEABLE_ROLES, true);
     }
 
+    // Roles that have a "My 201 File" page of their own: Head, Employee, and Payroll (a normal employee)
+    private function usesOwnFile(User $user): bool
+    {
+        return $user->hasRole(User::ROLE_HEAD, User::ROLE_EMPLOYEE, User::ROLE_PAYROLL);
+    }
+
     private function ownsFile(User $user, Personnel201File $file): bool
     {
-        if (! $user->isHead() && ! $user->isEmployee()) {
+        if (! $this->usesOwnFile($user)) {
             return false;
         }
 

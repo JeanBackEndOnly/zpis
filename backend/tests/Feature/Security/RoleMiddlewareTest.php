@@ -8,12 +8,20 @@ use Tests\Concerns\MakesUsers;
 use Tests\TestCase;
 
 /**
- * Role walls: /admin, /hr, /head and /employee areas, plus the shared Admin+HR list routes.
+ * Role walls: /admin, /hr, /head, /employee and /payroll areas, plus the shared Admin+HR list routes.
  * Only routes without an {id} in the URL are used, so no database is needed.
+ *
+ * Payroll staff are normal employees who also do payroll, so the Payroll role is ALSO allowed
+ * into the /employee routes (see EmployeeMiddleware).
  */
 class RoleMiddlewareTest extends TestCase
 {
     use MakesUsers;
+
+    /** Extra roles that may enter an area besides its owner. */
+    private const ALSO_ALLOWED = [
+        User::ROLE_EMPLOYEE => [User::ROLE_PAYROLL],
+    ];
 
     /**
      * @return array<string, array{0: string, 1: string, 2: string}>
@@ -79,6 +87,9 @@ class RoleMiddlewareTest extends TestCase
                 ['GET', 'employee/personnel-201-file'],
                 ['PUT', 'employee/personnel-201-file'],
             ],
+            User::ROLE_PAYROLL => [
+                ['GET', 'payroll/access'],
+            ],
         ];
 
         $cases = [];
@@ -101,8 +112,10 @@ class RoleMiddlewareTest extends TestCase
     #[DataProvider('roleOnlyEndpoints')]
     public function test_every_other_role_gets_403(string $ownerRole, string $method, string $uri): void
     {
+        $alsoAllowed = self::ALSO_ALLOWED[$ownerRole] ?? [];
+
         foreach ($this->rolesUnderTest() as $index => $role) {
-            if ($role === $ownerRole) {
+            if ($role === $ownerRole || in_array($role, $alsoAllowed, true)) {
                 continue;
             }
 
@@ -110,6 +123,25 @@ class RoleMiddlewareTest extends TestCase
 
             $this->json($method, "/api/{$uri}")->assertForbidden();
         }
+    }
+
+    public function test_payroll_passes_its_own_wall(): void
+    {
+        $this->actingAs($this->userWithRole(User::ROLE_PAYROLL, 20), 'sanctum');
+
+        $this->getJson('/api/payroll/access')
+            ->assertOk()
+            ->assertJsonPath('status', 1)
+            ->assertJsonPath('data.role', User::ROLE_PAYROLL);
+    }
+
+    public function test_payroll_is_let_into_the_employee_area(): void
+    {
+        $this->actingAs($this->userWithRole(User::ROLE_PAYROLL, 21), 'sanctum');
+
+        // The controller may fail without a database (500, caught inside it).
+        // What matters here is that the role wall does not answer 403.
+        $this->assertNotSame(403, $this->getJson('/api/employee/dashboard')->getStatusCode());
     }
 
     /**

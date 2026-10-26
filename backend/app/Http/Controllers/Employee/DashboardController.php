@@ -8,6 +8,7 @@ use App\Models\EmployeeInformation;
 use App\Models\LeaveCredit;
 use App\Models\LeaveDetail;
 use App\Models\OvertimeDetail;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,9 @@ use Illuminate\Support\Facades\Log;
  *  - their own attendance today
  *  - their own leave credits, leave requests and overtime requests
  *
+ * Payroll staff are normal employees too, so the Payroll role reads its own summary from here
+ * as well (payroll step F1).
+ *
  * Today's shift is not returned here: the page reads it from GET /employee/my-schedule,
  * which already applies the "only Approved schedules are official" rule.
  */
@@ -30,7 +34,7 @@ class DashboardController extends Controller
         try {
             $user = $request->user();
 
-            if (! $user?->isEmployee()) {
+            if (! $user?->hasRole(User::ROLE_EMPLOYEE, User::ROLE_PAYROLL)) {
                 return response()->json([
                     'status'  => 0,
                     'message' => 'You are not authorized to perform this action.',

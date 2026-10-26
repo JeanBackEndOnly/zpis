@@ -1,0 +1,26 @@
+<?php
+
+use App\Http\Controllers\Payroll\AccessController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| PAYROLL only  ->  /api/payroll/...   (PayrollMiddleware, alias "payroll")
+|--------------------------------------------------------------------------
+| Registered in bootstrap/app.php under the /api prefix.
+|
+| Payroll staff are normal employees who also do payroll, so they ALSO use the
+| employee routes (/employee/..., see EmployeeMiddleware), plus /leave-requests,
+| /overtime-requests, /account and /notifications.
+|
+| Every payroll feature is added to this group in later steps:
+|   P1 pay-profiles, P2 periods, P3 attendance-summaries, P4 adjustments / deductions,
+|   P6 runs, P7 payslips, P10 reports, P11 dashboard, P12 activity-log ...
+*/
+Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
+    ->prefix('payroll')
+    ->name('payroll.')
+    ->group(function () {
+        // F1: proves the signed-in user has payroll access (used by the frontend and tests)
+        Route::get('access', AccessController::class)->name('access');
+    });

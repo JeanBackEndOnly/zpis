@@ -1,8 +1,7 @@
-import { CalendarDays, Clock, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Button from '../components/Button/Button';
-import NotificationBell from '../components/notifications/NotificationBell';
 import { useAuth } from '../features/auth/useAuth';
 import { homePathForRole } from '../lib/homePath';
 import type { UserRole } from '../types/user';
@@ -20,6 +19,7 @@ const roleLabels: Record<UserRole, string> = {
 const panelLabels: Partial<Record<UserRole, string>> = {
   admin: 'Continue to admin panel',
   hr: 'Continue to HR panel',
+  payroll: 'Continue to Payroll portal',
   head: 'Continue to Head panel',
   employee: 'Continue to Employee portal',
 };
@@ -30,11 +30,8 @@ export default function Home() {
   const [signingOut, setSigningOut] = useState(false);
 
   const role = user?.user_role;
-  // Admin, HR, Head and Employee each have their own panel
-  const hasPanel = role === 'admin' || role === 'hr' || role === 'head' || role === 'employee';
-
-  // Payroll has no panel yet, so this page is its way into "My leave requests" and "My overtime requests".
-  const showMyLeave = role === 'payroll';
+  // Every role has its own panel now (Admin, HR, Payroll, Head and Employee)
+  const hasPanel = role === 'admin' || role === 'hr' || role === 'payroll' || role === 'head' || role === 'employee';
 
   async function handleLogout() {
     if (signingOut) return;
@@ -46,13 +43,6 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
-      {/* Payroll has no panel, so its notification bell lives on this page */}
-      {role === 'payroll' && (
-        <div className="fixed right-4 top-4 z-20 rounded-xl border border-gray-200 bg-white shadow-sm">
-          <NotificationBell />
-        </div>
-      )}
-
       <main className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="h-1.5 bg-red-600" />
@@ -88,25 +78,6 @@ export default function Home() {
                   <LayoutDashboard className="h-4 w-4" />
                   {panelLabels[role]}
                 </Link>
-              )}
-
-              {showMyLeave && (
-                <>
-                  <Link
-                    to="/leave"
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
-                  >
-                    <CalendarDays className="h-4 w-4" />
-                    My leave requests
-                  </Link>
-                  <Link
-                    to="/overtime"
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-500/30"
-                  >
-                    <Clock className="h-4 w-4" />
-                    My overtime requests
-                  </Link>
-                </>
               )}
 
               <Button variant="secondary" className="py-2.5" onClick={handleLogout} loading={signingOut}>

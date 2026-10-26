@@ -20,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
             // Notifications for every signed-in role. See routes/notifications.php
             Route::middleware('api')->prefix('api')->group(base_path('routes/notifications.php'));
+
+            // Payroll role only (payroll group). See routes/payroll.php
+            Route::middleware('api')->prefix('api')->group(base_path('routes/payroll.php'));
         },
     )
     ->booting(function () {
@@ -64,6 +67,12 @@ return Application::configure(basePath: dirname(__DIR__))
         RateLimiter::for('employee', function (Request $request) {
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
+
+        // Payroll routes: 120 requests per minute per user (F1).
+        // Exports get a tighter limit of their own later (step X3).
+        RateLimiter::for('payroll', function (Request $request) {
+            return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
+        });
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
@@ -71,6 +80,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'hr' => \App\Http\Middleware\HrMiddleware::class,
             'head' => \App\Http\Middleware\HeadMiddleware::class,
             'employee' => \App\Http\Middleware\EmployeeMiddleware::class,
+            'payroll' => \App\Http\Middleware\PayrollMiddleware::class, // F1: the payroll role check, now registered
             'kiosk' => \App\Http\Middleware\KioskKey::class,
         ]);
     })
