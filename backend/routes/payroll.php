@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\PayrollSettingsController;
 use App\Http\Controllers\Payroll\AccessController;
+use App\Http\Controllers\Payroll\HolidaysController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -24,6 +25,15 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
     ->group(function () {
         // F1: proves the signed-in user has payroll access (used by the frontend and tests)
         Route::get('access', AccessController::class)->name('access');
+
+        // A2: Holidays (Payroll maintains the calendar together with Admin)
+        Route::get('holidays', [HolidaysController::class, 'index'])->name('holidays.index');
+        Route::post('holidays/copy', [HolidaysController::class, 'copy'])->name('holidays.copy');
+        Route::post('holidays', [HolidaysController::class, 'store'])->name('holidays.store');
+        Route::put('holidays/{holiday}', [HolidaysController::class, 'update'])
+            ->whereNumber('holiday')->name('holidays.update');
+        Route::delete('holidays/{holiday}', [HolidaysController::class, 'destroy'])
+            ->whereNumber('holiday')->name('holidays.destroy');
     });
 
 /*
@@ -45,4 +55,13 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->where('key', '[a-z_]+')->name('payroll-settings.history');
         Route::put('payroll-settings/{key}', [PayrollSettingsController::class, 'update'])
             ->where('key', '[a-z_]+')->name('payroll-settings.update');
+
+        // A2: Holidays (same controller as the Payroll group, the policy allows Admin and Payroll)
+        Route::get('holidays', [HolidaysController::class, 'index'])->name('holidays.index');
+        Route::post('holidays/copy', [HolidaysController::class, 'copy'])->name('holidays.copy');
+        Route::post('holidays', [HolidaysController::class, 'store'])->name('holidays.store');
+        Route::put('holidays/{holiday}', [HolidaysController::class, 'update'])
+            ->whereNumber('holiday')->name('holidays.update');
+        Route::delete('holidays/{holiday}', [HolidaysController::class, 'destroy'])
+            ->whereNumber('holiday')->name('holidays.destroy');
     });

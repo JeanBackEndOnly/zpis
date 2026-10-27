@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\Deduction;
 use App\Models\Department;
 use App\Models\EmployeeInformation;
+use App\Models\Holiday;
 use App\Models\LeaveDetail;
 use App\Models\OvertimeDetail;
 use App\Models\PayrollDetail;
@@ -47,6 +48,7 @@ class AuditLogController extends Controller
         PayrollPeriod::class      => 'Payroll period',
         PayrollDetail::class      => 'Payroll result',
         Deduction::class          => 'Deduction',
+        Holiday::class            => 'Holiday',
     ];
 
     /**
@@ -209,6 +211,7 @@ class AuditLogController extends Controller
             $record instanceof PayrollDetail      => $this->employeeName($record->employee)
                 . ($record->period ? ' · ' . $this->periodName($record->period) : ''),
             $record instanceof Deduction          => $this->employeeName($record->employee),
+            $record instanceof Holiday            => $record->name . ' (' . $record->holiday_date->format('M j, Y') . ')',
             default                               => '#' . $record->getKey(),
         };
     }

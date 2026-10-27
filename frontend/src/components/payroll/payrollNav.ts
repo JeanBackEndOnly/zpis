@@ -39,7 +39,7 @@ export const payrollNav: NavItem[] = [
       { label: 'Pay Profiles and Rates', to: '/payroll/pay-profiles' }, // P1
       { label: 'Adjustments', to: '/payroll/adjustments' }, // P4
       { label: 'Deductions and Loans', to: '/payroll/deductions' }, // P4
-      { label: 'Holidays', to: '/payroll/holidays' }, // A2
+      { label: 'Holidays', to: '/payroll/holidays' }, // A2 (built)
       { label: 'Rate and Contribution Tables', to: '/payroll/tables' }, // A3 (view only)
       { label: 'Payroll Reports', to: '/payroll/reports' }, // P10
       { label: 'Payroll Activity Log', to: '/payroll/activity-log' }, // P12
@@ -61,7 +61,6 @@ export const payrollPages: { path: string; title: string }[] = [
   { path: 'pay-profiles', title: 'Pay Profiles and Rates' },
   { path: 'adjustments', title: 'Adjustments' },
   { path: 'deductions', title: 'Deductions and Loans' },
-  { path: 'holidays', title: 'Holidays' },
   { path: 'tables', title: 'Rate and Contribution Tables' },
   { path: 'reports', title: 'Payroll Reports' },
   { path: 'activity-log', title: 'Payroll Activity Log' },
