@@ -13,10 +13,12 @@ use App\Models\LeaveDetail;
 use App\Models\OvertimeDetail;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollSetting;
 use App\Models\Personnel201File;
 use App\Models\Position;
 use App\Models\UnitSection;
 use App\Models\User;
+use App\Support\Payroll\PayrollSettingDefinitions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,6 +48,7 @@ class AuditLogController extends Controller
         PayrollPeriod::class      => 'Payroll period',
         PayrollDetail::class      => 'Payroll result',
         Deduction::class          => 'Deduction',
+        PayrollSetting::class     => 'Payroll setting',
     ];
 
     /**
@@ -204,8 +207,19 @@ class AuditLogController extends Controller
             $record instanceof PayrollDetail      => $this->employeeName($record->employee)
                 . ($record->period ? ' · ' . $this->periodName($record->period) : ''),
             $record instanceof Deduction          => $this->employeeName($record->employee),
+            $record instanceof PayrollSetting     => $this->settingName($record),
             default                               => '#' . $record->getKey(),
         };
+    }
+
+    // "Hours per day (from Nov 1, 2026)"
+    private function settingName(PayrollSetting $setting): string
+    {
+        $label = PayrollSettingDefinitions::has($setting->key)
+            ? PayrollSettingDefinitions::get($setting->key)['label']
+            : $setting->key;
+
+        return $label . ' (from ' . $setting->effective_from->format('M j, Y') . ')';
     }
 
     // "Jun 1 - Jun 15, 2026"

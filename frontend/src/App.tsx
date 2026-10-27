@@ -80,6 +80,7 @@ import EmployeeMyOvertime from './pages/employee/MyOvertime';
 import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
 import EmployeeMySchedule from './pages/employee/MySchedule';
 import PayrollHome from './pages/payroll/Dashboard';
+import PayrollSettings from './pages/admin/PayrollSettings';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -172,6 +173,7 @@ export default function App() {
                   <Route path="attendance" element={<Attendance />} />
                   <Route path="announcements" element={<Announcements />} />
                   <Route path="account-settings" element={<AccountSettings />} />
+                  <Route path="payroll-settings" element={<PayrollSettings />} />
                 </Route>
               </Route>
             </Route>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\PayrollSettingsController;
 use App\Http\Controllers\Payroll\AccessController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,4 +24,25 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
     ->group(function () {
         // F1: proves the signed-in user has payroll access (used by the frontend and tests)
         Route::get('access', AccessController::class)->name('access');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| ADMIN payroll screens  ->  /api/admin/...   (AdminMiddleware, alias "admin")
+|--------------------------------------------------------------------------
+| The payroll items Admin gets (Payroll Settings, Payroll Tables, Holidays, Approvals,
+| Payroll Reports) live here, so the big admin route file stays as it is.
+|   A1 payroll-settings, A2 holidays, A3 payroll tables, A4 approvals, A7 reports ...
+*/
+Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        // A1: Payroll Settings (rules the computation reads, each change has an effective date and a reason)
+        Route::get('payroll-settings', [PayrollSettingsController::class, 'index'])
+            ->name('payroll-settings.index');
+        Route::get('payroll-settings/{key}/history', [PayrollSettingsController::class, 'history'])
+            ->where('key', '[a-z_]+')->name('payroll-settings.history');
+        Route::put('payroll-settings/{key}', [PayrollSettingsController::class, 'update'])
+            ->where('key', '[a-z_]+')->name('payroll-settings.update');
     });
