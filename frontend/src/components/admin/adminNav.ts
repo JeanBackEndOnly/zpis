@@ -11,6 +11,7 @@ import {
   Megaphone,
   Settings2,
   SlidersHorizontal,
+  Table2,
   UserCog,
   Users,
   type LucideIcon,
@@ -36,8 +37,8 @@ export type NavItem = NavLinkItem | NavGroupItem;
 
 /**
  * Admin sidebar, in the order of "Navigation Requirements by Role" (section 3).
- * - Payroll items are added one step at a time. Done: Payroll Settings (A1) and Holidays (A2). Still to come: Payslip group (A5, A6),
- *   Payroll Approvals (A4), Payroll Tables (A3) and Payroll Reports (A7).
+ * - Payroll items are added one step at a time. Done: Payroll Settings (A1), Holidays (A2) and Payroll Tables (A3). Still to come: Payslip group (A5, A6),
+ *   Payroll Approvals (A4) and Payroll Reports (A7).
  * - "201 Files" holds My 201 File (the admin's own file) and Employee 201 Documents (any employee).
  * - Scheduling: the admin views every schedule. If the admin heads a department / unit section, the schedule is
  *   filed under "My Schedule Requests" and HR approves it (the admin never assigns schedules directly).
@@ -87,6 +88,7 @@ export const adminNav: NavItem[] = [
   },
   { label: 'Payroll Settings', icon: SlidersHorizontal, to: '/admin/payroll-settings' }, // A1, admin only
   { label: 'Holidays', icon: Flag, to: '/admin/holidays' }, // A2, admin only (Payroll has its own copy in its menu)
+  { label: 'Payroll Tables', icon: Table2, to: '/admin/payroll-tables' }, // A3, admin only (Payroll sees them view only)
   { label: 'Manage Announcement', icon: Megaphone, to: '/admin/announcements' },
   { label: 'User Logs / Audit Log', icon: ClipboardList, to: '/admin/audit-logs' },
   { label: 'Biometric Verify', icon: Fingerprint, to: '/admin/biometric-verify', roles: ['admin', 'hr'] },

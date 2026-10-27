@@ -6,8 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Announcement;
 use App\Models\Attendance;
 use App\Models\AuditLog;
+use App\Models\ContributionTable;
 use App\Models\Deduction;
+use App\Models\DeductionType;
 use App\Models\Department;
+use App\Models\EarningType;
 use App\Models\EmployeeInformation;
 use App\Models\Holiday;
 use App\Models\LeaveDetail;
@@ -17,8 +20,11 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollSetting;
 use App\Models\Personnel201File;
 use App\Models\Position;
+use App\Models\RateTable;
+use App\Models\TaxTable;
 use App\Models\UnitSection;
 use App\Models\User;
+use App\Support\Payroll\Money;
 use App\Support\Payroll\PayrollSettingDefinitions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -51,6 +57,11 @@ class AuditLogController extends Controller
         Deduction::class          => 'Deduction',
         Holiday::class            => 'Holiday',
         PayrollSetting::class     => 'Payroll setting',
+        ContributionTable::class  => 'Contribution bracket',
+        TaxTable::class           => 'Tax bracket',
+        RateTable::class          => 'Pay multiplier',
+        DeductionType::class      => 'Deduction type',
+        EarningType::class        => 'Earning type',
     ];
 
     /**
@@ -211,6 +222,13 @@ class AuditLogController extends Controller
             $record instanceof Deduction          => $this->employeeName($record->employee),
             $record instanceof Holiday            => $record->name . ' (' . $record->holiday_date->format('M j, Y') . ')',
             $record instanceof PayrollSetting     => $this->settingName($record),
+            $record instanceof ContributionTable  => $this->bracketName(ContributionTable::AGENCIES[$record->agency] ?? $record->agency, $record),
+            $record instanceof TaxTable           => $this->bracketName(TaxTable::PERIOD_TYPES[$record->period_type] ?? $record->period_type, $record),
+            $record instanceof RateTable          => (RateTable::DAY_TYPES[$record->day_type] ?? $record->day_type) . ' / '
+                . strtolower(RateTable::COMPONENTS[$record->component] ?? $record->component)
+                . ' (from ' . $record->effective_from->format('M j, Y') . ')',
+            $record instanceof DeductionType,
+            $record instanceof EarningType        => (string) $record->name,
             default                               => '#' . $record->getKey(),
         };
     }
@@ -223,6 +241,15 @@ class AuditLogController extends Controller
             : $setting->key;
 
         return $label . ' (from ' . $setting->effective_from->format('M j, Y') . ')';
+    }
+
+    // "SSS 5,000.00 to 5,249.99 (from Jan 1, 2026)"
+    private function bracketName(string $label, ContributionTable|TaxTable $row): string
+    {
+        $max = $row->bracket_max === null ? 'no limit' : Money::format($row->bracket_max);
+
+        return $label . ' ' . Money::format($row->bracket_min) . ' to ' . $max
+            . ' (from ' . $row->effective_from->format('M j, Y') . ')';
     }
 
     // "Jun 1 - Jun 15, 2026"

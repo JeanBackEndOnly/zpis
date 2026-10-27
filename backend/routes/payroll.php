@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\PayrollSettingsController;
 use App\Http\Controllers\Payroll\AccessController;
 use App\Http\Controllers\Payroll\HolidaysController;
+use App\Http\Controllers\Payroll\PayrollTablesController;
+use App\Support\Payroll\PayrollTableDefinitions;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -34,6 +36,12 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('holiday')->name('holidays.update');
         Route::delete('holidays/{holiday}', [HolidaysController::class, 'destroy'])
             ->whereNumber('holiday')->name('holidays.destroy');
+
+        // A3: Rate and Contribution Tables, view only for Payroll (only the two GET routes exist here)
+        Route::get('payroll-tables/coverage', [PayrollTablesController::class, 'coverage'])
+            ->name('payroll-tables.coverage');
+        Route::get('payroll-tables/{table}', [PayrollTablesController::class, 'index'])
+            ->where('table', PayrollTableDefinitions::routePattern())->name('payroll-tables.index');
     });
 
 /*
@@ -64,4 +72,18 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->whereNumber('holiday')->name('holidays.update');
         Route::delete('holidays/{holiday}', [HolidaysController::class, 'destroy'])
             ->whereNumber('holiday')->name('holidays.destroy');
+
+        // A3: Payroll Tables (SSS, PhilHealth, Pag-IBIG, tax, pay multipliers, deduction and earning types)
+        Route::get('payroll-tables/coverage', [PayrollTablesController::class, 'coverage'])
+            ->name('payroll-tables.coverage');
+        Route::get('payroll-tables/{table}', [PayrollTablesController::class, 'index'])
+            ->where('table', PayrollTableDefinitions::routePattern())->name('payroll-tables.index');
+        Route::post('payroll-tables/{table}', [PayrollTablesController::class, 'store'])
+            ->where('table', PayrollTableDefinitions::routePattern())->name('payroll-tables.store');
+        Route::put('payroll-tables/{table}/{id}', [PayrollTablesController::class, 'update'])
+            ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.update');
+        Route::post('payroll-tables/{table}/{id}/retire', [PayrollTablesController::class, 'retire'])
+            ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.retire');
+        Route::delete('payroll-tables/{table}/{id}', [PayrollTablesController::class, 'destroy'])
+            ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.destroy');
     });

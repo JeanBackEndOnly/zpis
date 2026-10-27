@@ -83,6 +83,8 @@ import PayrollHome from './pages/payroll/Dashboard';
 import PayrollSettings from './pages/admin/PayrollSettings';
 import Holidays from './pages/admin/Holidays';
 import PayrollHolidays from './pages/payroll/Holidays';
+import PayrollTables from './pages/admin/PayrollTables';
+import PayrollTablesView from './pages/payroll/PayrollTables';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -177,6 +179,7 @@ export default function App() {
                   <Route path="account-settings" element={<AccountSettings />} />
                   <Route path="payroll-settings" element={<PayrollSettings />} />
                   <Route path="holidays" element={<Holidays />} />
+                  <Route path="payroll-tables" element={<PayrollTables />} />
                 </Route>
               </Route>
             </Route>
@@ -296,6 +299,7 @@ export default function App() {
 
                 {/* Payroll group pages that are built */}
                 <Route path="holidays" element={<PayrollHolidays />} />
+                <Route path="tables" element={<PayrollTablesView />} />
 
                 {/* Payslip group + Payroll group: switched on step by step */}
                 {payrollPages.map((page) => (
