@@ -8,6 +8,8 @@ use App\Http\Controllers\Payroll\PayrollTablesController;
 use App\Support\Payroll\PayrollTableDefinitions;
 use App\Http\Controllers\Payroll\PayrollPeriodsController;
 use App\Http\Controllers\Payroll\AttendanceSummariesController;
+use App\Http\Controllers\Payroll\PayrollAdjustmentsController;
+use App\Http\Controllers\Payroll\PayrollDeductionsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -37,6 +39,29 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('employee')->name('pay-profiles.show');
         Route::put('pay-profiles/{employee}', [PayProfilesController::class, 'update'])
             ->whereNumber('employee')->name('pay-profiles.update');
+
+                    // P4: Adjustments (one-time earnings, commissions, corrections) and Deductions and Loans
+        Route::get('adjustments', [PayrollAdjustmentsController::class, 'index'])->name('adjustments.index');
+        Route::post('adjustments', [PayrollAdjustmentsController::class, 'store'])->name('adjustments.store');
+        Route::put('adjustments/{adjustment}', [PayrollAdjustmentsController::class, 'update'])
+            ->whereNumber('adjustment')->name('adjustments.update');
+        Route::post('adjustments/{adjustment}/cancel', [PayrollAdjustmentsController::class, 'cancel'])
+            ->whereNumber('adjustment')->name('adjustments.cancel');
+        Route::post('adjustments/{adjustment}/reverse', [PayrollAdjustmentsController::class, 'reverse'])
+            ->whereNumber('adjustment')->name('adjustments.reverse');
+
+        Route::get('deductions', [PayrollDeductionsController::class, 'index'])->name('deductions.index');
+        Route::post('deductions', [PayrollDeductionsController::class, 'store'])->name('deductions.store');
+        Route::get('deductions/{deduction}', [PayrollDeductionsController::class, 'show'])
+            ->whereNumber('deduction')->name('deductions.show');
+        Route::put('deductions/{deduction}', [PayrollDeductionsController::class, 'update'])
+            ->whereNumber('deduction')->name('deductions.update');
+        Route::post('deductions/{deduction}/pause', [PayrollDeductionsController::class, 'pause'])
+            ->whereNumber('deduction')->name('deductions.pause');
+        Route::post('deductions/{deduction}/resume', [PayrollDeductionsController::class, 'resume'])
+            ->whereNumber('deduction')->name('deductions.resume');
+        Route::post('deductions/{deduction}/cancel', [PayrollDeductionsController::class, 'cancel'])
+            ->whereNumber('deduction')->name('deductions.cancel');
 
         // A2: Holidays (Payroll maintains the calendar together with Admin)
         Route::get('holidays', [HolidaysController::class, 'index'])->name('holidays.index');

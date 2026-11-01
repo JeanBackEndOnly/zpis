@@ -169,10 +169,15 @@ class PayrollRequestsTest extends TestCase
     {
         $request = $this->requestFor(StoreDeductionRequest::class, User::ROLE_PAYROLL);
 
-        $errors = $this->errorsFor($request, ['employee_id' => 'abc', 'monthly_amortization' => 0, 'remaining_balance' => -5]);
+        $errors = $this->errorsFor($request, [
+            'employee_id' => 'abc', 'monthly_amortization' => 0, 'total_amount' => -5, 'installments' => 0,
+        ]);
 
         $this->assertArrayHasKey('employee_id', $errors);
+        $this->assertArrayHasKey('deduction_type_id', $errors);
+        $this->assertArrayHasKey('start_period_id', $errors);
         $this->assertArrayHasKey('monthly_amortization', $errors);
-        $this->assertArrayHasKey('remaining_balance', $errors);
+        $this->assertArrayHasKey('total_amount', $errors);
+        $this->assertArrayHasKey('installments', $errors);
     }
 }
