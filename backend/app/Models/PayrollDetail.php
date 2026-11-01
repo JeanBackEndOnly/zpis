@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * One employee's pay result for one payroll period (one row per employee per period).
- * The line items (each earning, deduction, contribution, tax) are added in step P5.
+ * The line items (each earning, deduction, contribution, tax) are in payroll_detail_items (step P5).
  *
  * "snapshot" keeps the rates and rules used, so a later change to a rate,
  * a table or attendance never alters a result that was already computed.
@@ -95,6 +96,11 @@ class PayrollDetail extends Model
     public function computedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'computed_by');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(PayrollDetailItem::class, 'payroll_detail_id')->orderBy('sort');
     }
 
     // A held employee is left out of the release until Payroll lifts the hold
