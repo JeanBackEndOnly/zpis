@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| PAYROLL only  ->  /api/payroll/...   (PayrollMiddleware, alias "payroll")
+| PAYROLL only -> /api/payroll/...   (PayrollMiddleware, alias "payroll")
 |--------------------------------------------------------------------------
 | Registered in bootstrap/app.php under the /api prefix.
 |
@@ -51,11 +51,24 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->name('payroll-tables.coverage');
         Route::get('payroll-tables/{table}', [PayrollTablesController::class, 'index'])
             ->where('table', PayrollTableDefinitions::routePattern())->name('payroll-tables.index');
+
+        // P2: Payroll Periods (create, generate a year, change dates, open, close)
+        Route::get('payroll-periods', [PayrollPeriodsController::class, 'index'])->name('payroll-periods.index');
+        Route::post('payroll-periods/generate', [PayrollPeriodsController::class, 'generate'])->name('payroll-periods.generate');
+        Route::post('payroll-periods', [PayrollPeriodsController::class, 'store'])->name('payroll-periods.store');
+        Route::get('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'show'])
+            ->whereNumber('payroll_period')->name('payroll-periods.show');
+        Route::put('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'update'])
+            ->whereNumber('payroll_period')->name('payroll-periods.update');
+        Route::post('payroll-periods/{payroll_period}/open', [PayrollPeriodsController::class, 'open'])
+            ->whereNumber('payroll_period')->name('payroll-periods.open');
+        Route::post('payroll-periods/{payroll_period}/close', [PayrollPeriodsController::class, 'close'])
+            ->whereNumber('payroll_period')->name('payroll-periods.close');
     });
 
 /*
 |--------------------------------------------------------------------------
-| ADMIN payroll screens  ->  /api/admin/...   (AdminMiddleware, alias "admin")
+| ADMIN payroll screens -> /api/admin/...   (AdminMiddleware, alias "admin")
 |--------------------------------------------------------------------------
 | The payroll items Admin gets (Payroll Settings, Payroll Tables, Holidays, Approvals,
 | Payroll Reports) live here, so the big admin route file stays as it is.
@@ -96,10 +109,10 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
         Route::delete('payroll-tables/{table}/{id}', [PayrollTablesController::class, 'destroy'])
             ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.destroy');
 
-                // P2: Payroll Periods (create, generate a year, change dates, open, close)
+        // P2: Payroll Periods (create, generate a year, change dates, open, close)
         Route::get('payroll-periods', [PayrollPeriodsController::class, 'index'])->name('payroll-periods.index');
-        Route::post('payroll-periods', [PayrollPeriodsController::class, 'store'])->name('payroll-periods.store');
         Route::post('payroll-periods/generate', [PayrollPeriodsController::class, 'generate'])->name('payroll-periods.generate');
+        Route::post('payroll-periods', [PayrollPeriodsController::class, 'store'])->name('payroll-periods.store');
         Route::get('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'show'])
             ->whereNumber('payroll_period')->name('payroll-periods.show');
         Route::put('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'update'])

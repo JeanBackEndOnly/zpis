@@ -58,6 +58,7 @@ class PayrollPeriodsController extends Controller
 
             $years = PayrollPeriod::query()->get(['period_start'])
                 ->map(fn (PayrollPeriod $p) => (int) $p->period_start->format('Y'))
+                ->toBase()
                 ->merge([$thisYear - 1, $thisYear, $thisYear + 1])
                 ->unique()->sortDesc()->values();
 
