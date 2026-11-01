@@ -83,6 +83,8 @@ import PayrollHome from './pages/payroll/Dashboard';
 import PayrollSettings from './pages/admin/PayrollSettings';
 import Holidays from './pages/admin/Holidays';
 import PayrollHolidays from './pages/payroll/Holidays';
+import PayProfiles from './pages/payroll/PayProfiles';
+import PayProfileDetail from './pages/payroll/PayProfileDetail';
 import PayrollTables from './pages/admin/PayrollTables';
 import PayrollTablesView from './pages/payroll/PayrollTables';
 
@@ -300,6 +302,8 @@ export default function App() {
                 {/* Payroll group pages that are built */}
                 <Route path="holidays" element={<PayrollHolidays />} />
                 <Route path="tables" element={<PayrollTablesView />} />
+                <Route path="pay-profiles" element={<PayProfiles />} />
+                <Route path="pay-profiles/:employeeId" element={<PayProfileDetail />} />
 
                 {/* Payslip group + Payroll group: switched on step by step */}
                 {payrollPages.map((page) => (

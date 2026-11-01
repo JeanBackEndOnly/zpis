@@ -72,6 +72,12 @@ class EmployeeInformation extends Model
         return $this->hasOne(EmploymentDetail::class, 'employee_id')->where('is_current', true);
     }
 
+    // How this employee is paid: pay frequency, payment method, bank, tax setting (payroll step P1)
+    public function payProfile(): HasOne
+    {
+        return $this->hasOne(EmployeePayProfile::class, 'employee_id');
+    }
+
     public function leaveCredits(): HasMany
     {
         return $this->hasMany(LeaveCredit::class, 'employee_id');

@@ -35,6 +35,7 @@ final class PayrollAudit
     public const PERIOD_CLOSED  = 'period_closed';
 
     // Inputs
+    public const PROFILE_UPDATED      = 'profile_updated'; // P1: pay frequency, payment method, bank, tax setting
     public const RATE_CHANGED         = 'rate_changed';
     public const ADJUSTMENT_ADDED     = 'adjustment_added';
     public const ADJUSTMENT_UPDATED   = 'adjustment_updated';
@@ -69,7 +70,7 @@ final class PayrollAudit
 
     public const ACTIONS = [
         self::PERIOD_CREATED, self::PERIOD_UPDATED, self::PERIOD_OPENED, self::PERIOD_CLOSED,
-        self::RATE_CHANGED,
+        self::PROFILE_UPDATED, self::RATE_CHANGED,
         self::ADJUSTMENT_ADDED, self::ADJUSTMENT_UPDATED, self::ADJUSTMENT_CANCELLED,
         self::DEDUCTION_ADDED, self::DEDUCTION_UPDATED, self::DEDUCTION_PAUSED, self::DEDUCTION_CANCELLED,
         self::COMPUTED, self::RECOMPUTED, self::HELD, self::UNHELD,

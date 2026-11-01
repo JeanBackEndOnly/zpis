@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\PayrollSettingsController;
 use App\Http\Controllers\Payroll\AccessController;
 use App\Http\Controllers\Payroll\HolidaysController;
+use App\Http\Controllers\Payroll\PayProfilesController;
 use App\Http\Controllers\Payroll\PayrollTablesController;
 use App\Support\Payroll\PayrollTableDefinitions;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +28,13 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
     ->group(function () {
         // F1: proves the signed-in user has payroll access (used by the frontend and tests)
         Route::get('access', AccessController::class)->name('access');
+
+        // P1: Pay Profiles and Rates (how each employee is paid; the salary is shown but never changed here)
+        Route::get('pay-profiles', [PayProfilesController::class, 'index'])->name('pay-profiles.index');
+        Route::get('pay-profiles/{employee}', [PayProfilesController::class, 'show'])
+            ->whereNumber('employee')->name('pay-profiles.show');
+        Route::put('pay-profiles/{employee}', [PayProfilesController::class, 'update'])
+            ->whereNumber('employee')->name('pay-profiles.update');
 
         // A2: Holidays (Payroll maintains the calendar together with Admin)
         Route::get('holidays', [HolidaysController::class, 'index'])->name('holidays.index');
