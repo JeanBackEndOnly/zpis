@@ -6,11 +6,14 @@ use App\Models\DeductionType;
 use App\Models\EarningType;
 use App\Models\EmployeeInformation;
 use App\Models\EmployeePayProfile;
+use App\Models\EmployeeSchedule;
+use App\Models\Holiday;
 use App\Models\OvertimeDetail;
 use App\Models\PayrollAdjustment;
 use App\Models\PayrollAttendanceSummary;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
+use App\Models\ScheduleBatch;
 use App\Support\Payroll\Money;
 use App\Support\Payroll\PayrollAudit;
 use DomainException;
@@ -30,6 +33,9 @@ use Illuminate\Support\Facades\DB;
  * Needs: attendance processed for the period (P3), a salary (P1), the tables (A3) and settings (A1).
  * Recomputing replaces the old lines of the employee. Held employees are computed too but are left out
  * of the period totals. The period moves Open -> Computed on the first successful compute.
+ *
+ * Overtime day type (ordinary, rest_day, regular_holiday, ...) is worked out here from the holiday calendar
+ * and the employee's schedule, because the overtime request only stores the date.
  */
 class PayrollComputationService
 {
@@ -39,6 +45,7 @@ class PayrollComputationService
         private readonly PayrollSettings $settings,
         private readonly PayrollTableLookup $tables,
         private readonly DeductionService $deductions,
+        private readonly HolidayCalendar $holidays,
         private readonly PayrollCalculator $calculator,
     ) {
     }
@@ -146,9 +153,9 @@ class PayrollComputationService
 
         // The salary the SSS, PhilHealth and Pag-IBIG brackets are looked up with
         $monthly = match ($type) {
-            'Monthly'      => Money::round($rate->basic_salary),
+            'Monthly'       => Money::round($rate->basic_salary),
             'Daily', 'Hour' => Money::div(Money::mul($rates['daily_rate'], $divisor), 12),
-            default        => null,
+            default         => null,
         };
 
         $contributions = [];
@@ -169,20 +176,13 @@ class PayrollComputationService
             $contributions[$agency] = $found ? ['employee' => $found['employee'], 'employer' => $found['employer']] : null;
         }
 
-        $taxRowId = null;
+        $taxRowId  = null;
         $taxLookup = function (string $taxable) use ($period, $end, &$taxRowId) {
             $row      = $this->tables->taxRow((string) $period->period_type, $taxable, $end);
             $taxRowId = $row?->id;
 
             return $row?->taxFor($taxable);
         };
-
-        $overtime = [];
-
-        foreach ($ctx['overtime']->get($employee->id, collect()) as $row) {
-            $dayType            = $row->day_type ?: 'ordinary';
-            $overtime[$dayType] = ($overtime[$dayType] ?? 0) + (int) round(((float) $row->total_hours) * 60);
-        }
 
         $periodType = (string) $period->period_type;
         $position   = $periodType === PayrollPeriod::TYPE_SEMI_MONTHLY
@@ -207,7 +207,7 @@ class PayrollComputationService
             'deduction_priority'  => $ctx['settings']['deduction_priority'],
             'multipliers'         => $ctx['multipliers'],
             'summary'             => $summary->only(PayrollAttendanceSummary::NUMBERS),
-            'overtime'            => $overtime,
+            'overtime'            => $this->overtimeByDayType($employee, $ctx),
             'contributions'       => $contributions,
             'table_gaps'          => $gaps,
             'tax_exempt'          => $profile->tax_setting === EmployeePayProfile::TAX_EXEMPT,
@@ -246,20 +246,20 @@ class PayrollComputationService
         }
 
         $snapshot = [
-            'version'        => PayrollCalculator::VERSION,
-            'period'         => ['start' => $input['period_start'], 'end' => $input['period_end'], 'type' => $input['period_type']],
-            'salary'         => ['type' => $type, 'basic_salary' => $input['basic_salary'], 'segments' => $input['salary_segments']],
-            'rates'          => ['daily' => $input['daily_rate'], 'hourly' => $input['hourly_rate']],
-            'settings'       => Arr::only($ctx['settings'], [
+            'version'          => PayrollCalculator::VERSION,
+            'period'           => ['start' => $input['period_start'], 'end' => $input['period_end'], 'type' => $input['period_type']],
+            'salary'           => ['type' => $type, 'basic_salary' => $input['basic_salary'], 'segments' => $input['salary_segments']],
+            'rates'            => ['daily' => $input['daily_rate'], 'hourly' => $input['hourly_rate']],
+            'settings'         => Arr::only($ctx['settings'], [
                 'working_days_divisor', 'hours_per_day', 'late_undertime_treatment',
                 'contribution_timing', 'deduction_priority', 'cutoff_first_end_day',
             ]),
-            'multipliers'    => $ctx['multipliers'],
-            'attendance'     => $input['summary'],
+            'multipliers'      => $ctx['multipliers'],
+            'attendance'       => $input['summary'],
             'overtime_minutes' => $input['overtime'],
-            'contributions'  => $input['contributions'],
-            'tax_row_id'     => $taxRowId,
-            'flags'          => $result['flags'],
+            'contributions'    => $input['contributions'],
+            'tax_row_id'       => $taxRowId,
+            'flags'            => $result['flags'],
         ];
 
         $detail->fill($result['totals'] + [
@@ -288,7 +288,19 @@ class PayrollComputationService
     /** @return array<string, mixed> data shared by every employee of the period */
     private function context(PayrollPeriod $period): array
     {
-        $end = $period->period_end->toDateString();
+        $start = $period->period_start->toDateString();
+        $end   = $period->period_end->toDateString();
+
+        // Approved overtime this period pays (P3 marked the requests with the period)
+        $overtime = OvertimeDetail::query()
+            ->without('endorser')
+            ->where('payroll_period_id', $period->id)
+            ->where('overtime_status', OvertimeDetail::STATUS_APPROVED)
+            ->get(['id', 'employee_id', 'overtime_date', 'total_hours'])
+            ->groupBy('employee_id');
+
+        // Late overtime can be dated before the period, so the schedule is read from the earliest overtime date
+        $from = min($start, (string) ($overtime->flatten()->map(fn ($o) => $o->overtime_date->toDateString())->min() ?? $start));
 
         return [
             'end'             => $end,
@@ -302,12 +314,76 @@ class PayrollComputationService
                 ->where('status', PayrollAdjustment::STATUS_ACTIVE)
                 ->get()
                 ->groupBy('employee_id'),
-            'overtime'        => DB::table('overtime_details')
-                ->where('payroll_period_id', $period->id)
-                ->where('overtime_status', OvertimeDetail::STATUS_APPROVED)
-                ->get(['employee_id', 'day_type', 'total_hours'])
-                ->groupBy('employee_id'),
+            'overtime'        => $overtime,
+            'scheduled'       => $overtime->isEmpty() ? [] : $this->scheduledDates($overtime->keys()->all(), $from, $end),
         ];
+    }
+
+    /**
+     * The dates each employee has a schedule on: employee_id => [Y-m-d => true].
+     *
+     * @param  array<int, int>  $employeeIds
+     * @return array<int, array<string, bool>>
+     */
+    private function scheduledDates(array $employeeIds, string $from, string $to): array
+    {
+        $map = [];
+
+        EmployeeSchedule::query()
+            ->selectRaw('employee_schedule.employee_id, COALESCE(employee_schedule.schedule_date, employee_schedule.effective_date) as work_date')
+            ->whereIn('employee_schedule.employee_id', $employeeIds)
+            ->where(function ($q) {
+                $q->whereNull('employee_schedule.schedule_batch_id')
+                    ->orWhereHas('schedule_batch', fn ($b) => $b->where('status', ScheduleBatch::STATUS_APPROVED));
+            })
+            ->whereRaw('COALESCE(employee_schedule.schedule_date, employee_schedule.effective_date) between ? and ?', [$from, $to])
+            ->get()
+            ->each(function ($row) use (&$map) {
+                $map[(int) $row->employee_id][substr((string) $row->work_date, 0, 10)] = true;
+            });
+
+        return $map;
+    }
+
+    /**
+     * Approved overtime minutes of the employee by day type (the names used in the rate table).
+     *
+     * @param  array<string, mixed>  $ctx
+     * @return array<string, int>
+     */
+    private function overtimeByDayType(EmployeeInformation $employee, array $ctx): array
+    {
+        $minutes = [];
+
+        foreach ($ctx['overtime']->get($employee->id, collect()) as $row) {
+            $date    = $row->overtime_date->toDateString();
+            $holiday = $this->holidays->on($date, $employee->department_id);
+            $rest    = ! isset($ctx['scheduled'][$employee->id][$date]);
+            $dayType = $this->dayType($holiday, $rest);
+
+            $minutes[$dayType] = ($minutes[$dayType] ?? 0) + (int) round(((float) $row->total_hours) * 60);
+        }
+
+        return $minutes;
+    }
+
+    private function dayType(?Holiday $holiday, bool $restDay): string
+    {
+        $type = $holiday?->type;
+
+        if ($type === Holiday::TYPE_REGULAR) {
+            return $restDay ? 'regular_holiday_rest_day' : 'regular_holiday';
+        }
+
+        if ($type === Holiday::TYPE_SPECIAL_NON_WORKING || $type === Holiday::TYPE_LOCAL) {
+            return $restDay ? 'special_holiday_rest_day' : 'special_holiday';
+        }
+
+        if ($restDay) {
+            return 'rest_day';
+        }
+
+        return $type === Holiday::TYPE_SPECIAL_WORKING ? 'special_working' : 'ordinary';
     }
 
     /**
@@ -371,8 +447,8 @@ class PayrollComputationService
 
             $out[] = [
                 'id'             => $d->id,
-                'name'           => $d->deduction_type->name ?? 'Deduction',
-                'is_loan'        => (bool) ($d->deduction_type->is_loan ?? false),
+                'name'           => $d->deduction_type?->name ?? 'Deduction',
+                'is_loan'        => (bool) ($d->deduction_type?->is_loan ?? false),
                 'has_balance'    => $has,
                 'amount'         => DeductionService::nextInstallment(
                     Money::round($d->monthly_amortization),

@@ -10,6 +10,7 @@ use App\Http\Controllers\Payroll\PayrollPeriodsController;
 use App\Http\Controllers\Payroll\AttendanceSummariesController;
 use App\Http\Controllers\Payroll\PayrollAdjustmentsController;
 use App\Http\Controllers\Payroll\PayrollDeductionsController;
+use App\Http\Controllers\Payroll\PayrollRunController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -98,6 +99,23 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('payroll_period')->name('payroll-periods.open');
         Route::post('payroll-periods/{payroll_period}/close', [PayrollPeriodsController::class, 'close'])
             ->whereNumber('payroll_period')->name('payroll-periods.close');
+
+        // P6: Payroll Run workspace (readiness, compute in the background, review, hold, submit, history)
+        Route::get('payroll-runs', [PayrollRunController::class, 'history'])->name('payroll-runs.history');
+        Route::get('payroll-periods/{payroll_period}/run', [PayrollRunController::class, 'overview'])
+            ->whereNumber('payroll_period')->name('payroll-run.overview');
+        Route::get('payroll-periods/{payroll_period}/run/readiness', [PayrollRunController::class, 'readiness'])
+            ->whereNumber('payroll_period')->name('payroll-run.readiness');
+        Route::get('payroll-periods/{payroll_period}/run/progress', [PayrollRunController::class, 'progress'])
+            ->whereNumber('payroll_period')->name('payroll-run.progress');
+        Route::post('payroll-periods/{payroll_period}/compute', [PayrollRunController::class, 'compute'])
+            ->whereNumber('payroll_period')->name('payroll-run.compute');
+        Route::put('payroll-periods/{payroll_period}/submit', [PayrollRunController::class, 'submit'])
+            ->whereNumber('payroll_period')->name('payroll-run.submit');
+        Route::get('details/{payroll_detail}', [PayrollRunController::class, 'breakdown'])
+            ->whereNumber('payroll_detail')->name('payroll-run.breakdown');
+        Route::put('details/{payroll_detail}/hold', [PayrollRunController::class, 'hold'])
+            ->whereNumber('payroll_detail')->name('payroll-run.hold');
     });
 
 /*

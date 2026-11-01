@@ -63,10 +63,10 @@ final class PayrollAudit
     public const EXPORTED           = 'exported';
 
     // Settings, tables, holidays and the attendance lock
-    public const SETTING_CHANGED     = 'setting_changed';
-    public const TABLE_CHANGED       = 'table_changed';
-    public const HOLIDAY_CHANGED     = 'holiday_changed';
-    public const ATTENDANCE_OVERRIDE = 'attendance_override';
+    public const SETTING_CHANGED      = 'setting_changed';
+    public const TABLE_CHANGED        = 'table_changed';
+    public const HOLIDAY_CHANGED      = 'holiday_changed';
+    public const ATTENDANCE_OVERRIDE  = 'attendance_override';
     public const ATTENDANCE_PROCESSED = 'attendance_processed'; // P3: attendance summaries of a period were built
 
     public const ACTIONS = [
@@ -77,7 +77,8 @@ final class PayrollAudit
         self::COMPUTED, self::RECOMPUTED, self::HELD, self::UNHELD,
         self::SUBMITTED, self::APPROVED, self::REJECTED, self::RELEASED, self::REOPENED,
         self::PAYSLIP_VIEWED, self::PAYSLIP_DOWNLOADED, self::PAYSLIP_REPRINTED, self::EXPORTED,
-        self::SETTING_CHANGED, self::TABLE_CHANGED, self::HOLIDAY_CHANGED, self::ATTENDANCE_OVERRIDE,
+        self::SETTING_CHANGED, self::TABLE_CHANGED, self::HOLIDAY_CHANGED,
+        self::ATTENDANCE_OVERRIDE, self::ATTENDANCE_PROCESSED,
     ];
 
     /** These actions are not accepted without a reason. */
