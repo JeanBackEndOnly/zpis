@@ -89,6 +89,7 @@ import PayrollTables from './pages/admin/PayrollTables';
 import PayrollTablesView from './pages/payroll/PayrollTables';
 import PayrollPeriods from './pages/payroll/PayrollPeriods';
 import PayrollPeriodDetail from './pages/payroll/PayrollPeriodDetail';
+import AttendanceSummaries from './pages/payroll/AttendanceSummaries';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -308,6 +309,7 @@ export default function App() {
                 <Route path="pay-profiles/:employeeId" element={<PayProfileDetail />} />
                 <Route path="periods" element={<PayrollPeriods />} />
                 <Route path="periods/:periodId" element={<PayrollPeriodDetail />} />
+                <Route path="attendance-summaries" element={<AttendanceSummaries />} />
 
                 {/* Payslip group + Payroll group: switched on step by step */}
                 {payrollPages.map((page) => (

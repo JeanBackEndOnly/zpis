@@ -48,6 +48,7 @@ class OvertimeDetail extends Model
         'reason',
         'request_date',
         'overtime_status',
+        'payroll_period_id',
         'reviewed_by',
         'reviewed_at',
         'review_remark',

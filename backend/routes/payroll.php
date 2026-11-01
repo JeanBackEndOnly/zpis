@@ -7,6 +7,7 @@ use App\Http\Controllers\Payroll\PayProfilesController;
 use App\Http\Controllers\Payroll\PayrollTablesController;
 use App\Support\Payroll\PayrollTableDefinitions;
 use App\Http\Controllers\Payroll\PayrollPeriodsController;
+use App\Http\Controllers\Payroll\AttendanceSummariesController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -45,6 +46,14 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('holiday')->name('holidays.update');
         Route::delete('holidays/{holiday}', [HolidaysController::class, 'destroy'])
             ->whereNumber('holiday')->name('holidays.destroy');
+
+        // P3: Attendance, leave and overtime processing of a period
+        Route::get('payroll-periods/{payroll_period}/attendance', [AttendanceSummariesController::class, 'index'])
+            ->whereNumber('payroll_period')->name('attendance-summaries.index');
+        Route::get('payroll-periods/{payroll_period}/attendance/readiness', [AttendanceSummariesController::class, 'readiness'])
+            ->whereNumber('payroll_period')->name('attendance-summaries.readiness');
+        Route::post('payroll-periods/{payroll_period}/attendance/process', [AttendanceSummariesController::class, 'process'])
+            ->whereNumber('payroll_period')->name('attendance-summaries.process');
 
         // A3: Rate and Contribution Tables, view only for Payroll (only the two GET routes exist here)
         Route::get('payroll-tables/coverage', [PayrollTablesController::class, 'coverage'])
@@ -121,4 +130,5 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->whereNumber('payroll_period')->name('payroll-periods.open');
         Route::post('payroll-periods/{payroll_period}/close', [PayrollPeriodsController::class, 'close'])
             ->whereNumber('payroll_period')->name('payroll-periods.close');
+
     });

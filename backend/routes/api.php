@@ -6,6 +6,7 @@
 use App\Http\Controllers\Admin\AccountEmploymentController as AccountEmploymentControllerAdmin;
 use App\Http\Controllers\Admin\AnnouncementController as AnnouncementControllerAdmin;
 use App\Http\Controllers\Admin\AttendanceController as AttendanceControllerAdmin;
+use App\Http\Controllers\Admin\AttendanceOverrideController;
 use App\Http\Controllers\Admin\BiometricController as BiometricControllerAdmin;
 use App\Http\Controllers\Admin\DepartmentsController as DepartmentsControllerAdmin;
 use App\Http\Controllers\Admin\EmployeeProfileController as EmployeeProfileControllerAdmin;
@@ -176,6 +177,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::middleware(['admin', 'throttle:admin'])
         ->prefix('admin')
         ->group(function () {
+            // H3: Admin changes attendance inside an approved payroll period, with a reason
+            Route::put('attendance/{attendance}/override', [AttendanceOverrideController::class, 'update'])
+                ->whereNumber('attendance')->name('attendance.override');
             // System management: full CRUD (Archive instead of delete if in use)
             Route::apiResource('departments', DepartmentsControllerAdmin::class)
                 ->only(['store', 'update', 'destroy']);

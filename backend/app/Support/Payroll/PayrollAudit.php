@@ -67,6 +67,7 @@ final class PayrollAudit
     public const TABLE_CHANGED       = 'table_changed';
     public const HOLIDAY_CHANGED     = 'holiday_changed';
     public const ATTENDANCE_OVERRIDE = 'attendance_override';
+    public const ATTENDANCE_PROCESSED = 'attendance_processed'; // P3: attendance summaries of a period were built
 
     public const ACTIONS = [
         self::PERIOD_CREATED, self::PERIOD_UPDATED, self::PERIOD_OPENED, self::PERIOD_CLOSED,
@@ -95,6 +96,7 @@ final class PayrollAudit
     public const OVERRIDE_ACTIONS = [
         self::REOPENED,
         self::ATTENDANCE_OVERRIDE,
+        self::ATTENDANCE_PROCESSED,
     ];
 
     // A key that contains one of these is never written to the log

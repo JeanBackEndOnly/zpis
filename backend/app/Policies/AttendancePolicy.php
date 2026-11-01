@@ -33,6 +33,12 @@ class AttendancePolicy
         return $user->isHr();
     }
 
+    // Inside an approved payroll period only Admin may change attendance, with a reason (step H3)
+    public function override(User $user, Attendance $attendance): bool
+    {
+        return $user->isAdmin();
+    }
+
     public function delete(User $user, Attendance $attendance): bool
     {
         return false;

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hr;
 
 use App\Http\Controllers\Admin\AttendanceController as AdminAttendanceController;
 use App\Models\Attendance;
+use App\Services\Payroll\AttendanceLock;
 use App\Support\AuditTrail;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
@@ -42,6 +43,14 @@ class AttendanceController extends AdminAttendanceController
     {
         try {
             $this->authorize('update', $attendance);
+
+            
+            // Step H3: attendance inside an approved, released or closed payroll period has been paid
+            $lockedBy = app(AttendanceLock::class)->lockingPeriod((string) $attendance->date);
+
+            if ($lockedBy !== null) {
+                return $this->invalidInput(AttendanceLock::message($lockedBy));
+            }
 
             $validator = Validator::make($request->all(), [
                 'time_in'           => ['required', 'date_format:H:i'],

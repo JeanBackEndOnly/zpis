@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use App\Services\Attendance\DtrCalculator;
 
 /**
  * Admin / HR attendance (read only here):
@@ -149,142 +150,8 @@ class AttendanceController extends Controller
                 ])
                 ->findOrFail($request->employee_id);
 
-            $logs = Attendance::query()
-                ->where('employee_id', $employee->id)
-                ->whereBetween('date', [$from->toDateString(), $to->toDateString()])
-                ->orderBy('date')
-                ->orderBy('id')
-                ->get()
-                ->groupBy(fn (Attendance $row) => substr((string) $row->date, 0, 10));
-
-            // Days covered by an approved leave (so a missing log is not mistaken for an absence)
-            $leaveDays = LeaveDate::query()
-                ->whereBetween('leave_date', [$from->toDateString(), $to->toDateString()])
-                ->whereHas('leave_detail', function ($q) use ($employee) {
-                    $q->where('employee_id', $employee->id)
-                        ->where('leave_status', LeaveDetail::STATUS_APPROVED);
-                })
-                ->get()
-                ->map(fn ($d) => $d->leave_date->format('Y-m-d'))
-                ->flip();
-
-            // Approved overtime requests of the employee, in minutes per day.
-            // Only requests with the status "approved" count (pending, disapproved and cancelled ones do not).
-            $overtimeMinutes = OvertimeDetail::query()
-                ->without('endorser')
-                ->select(['overtime_date', 'total_hours'])
-                ->where('employee_id', $employee->id)
-                ->where('overtime_status', OvertimeDetail::STATUS_APPROVED)
-                ->whereBetween('overtime_date', [$from->toDateString(), $to->toDateString()])
-                ->get()
-                ->groupBy(fn (OvertimeDetail $overtime) => $overtime->overtime_date->format('Y-m-d'))
-                ->map(fn ($group) => (int) round($group->sum('total_hours') * 60));
-
-            // The official shift of each day (same rule as the attendance alerts): a row assigned directly,
-            // or a row of an approved schedule request. It applies to its schedule_date, else its effective_date.
-            // Ordered by id, so when a day has two rows the newest one wins.
-            $shifts = EmployeeSchedule::query()
-                ->with('schedule_template:id,schedule_from,schedule_to')
-                ->where('employee_schedule.employee_id', $employee->id)
-                ->where(function ($q) {
-                    $q->whereNull('employee_schedule.schedule_batch_id')
-                        ->orWhereHas('schedule_batch', fn ($b) => $b->where('status', ScheduleBatch::STATUS_APPROVED));
-                })
-                ->whereRaw(
-                    'COALESCE(employee_schedule.schedule_date, employee_schedule.effective_date) between ? and ?',
-                    [$from->toDateString(), $to->toDateString()]
-                )
-                ->orderBy('employee_schedule.id')
-                ->get()
-                ->keyBy(fn (EmployeeSchedule $row) => ($row->schedule_date ?? $row->effective_date)->format('Y-m-d'));
-
-            $breakMinutes = (int) config('attendance.break_minutes', 60);
-            $breakAfter = (int) config('attendance.break_deduct_after_minutes', 300);
-
-            $rows = [];
-            $totals = [
-                'days_present'         => 0,
-                'late_count'           => 0,
-                'late_minutes'         => 0,
-                'undertime_count'      => 0,
-                'undertime_minutes'    => 0,
-                'leave_days'           => 0,
-                'worked_minutes'       => 0, // same as regular_minutes
-                'regular_minutes'      => 0,
-                'break_minutes'        => 0,
-                'beyond_shift_minutes' => 0,
-                'overtime_minutes'     => 0,
-                'total_minutes'        => 0, // regular + approved overtime
-            ];
-
-            foreach (CarbonPeriod::create($from, $to) as $day) {
-                $date = $day->toDateString();
-                $log = $logs->get($date)?->first();
-
-                $hours = null;
-                if ($log && $log->time_in && $log->time_out) {
-                    $template = $shifts->get($date)?->schedule_template;
-
-                    $hours = WorkHours::calculate(
-                        $date,
-                        $log->time_in,
-                        $log->time_out,
-                        $template?->schedule_from,
-                        $template?->schedule_to,
-                        $breakMinutes,
-                        $breakAfter,
-                        $log->time_out_am,
-                        $log->time_in_pm,
-                    );
-                }
-
-                $regular = $hours['regular_minutes'] ?? null;
-
-                if ($log) {
-                    $totals['days_present']++;
-                    $totals['late_minutes'] += (int) $log->late_minutes;
-                    $totals['undertime_minutes'] += (int) $log->undertime_minutes;
-                    $totals['regular_minutes'] += $regular ?? 0;
-                    $totals['break_minutes'] += $hours['break_minutes'] ?? 0;
-                    $totals['beyond_shift_minutes'] += $hours['beyond_shift_minutes'] ?? 0;
-                    if ((int) $log->late_minutes > 0 || $log->attendance_status === 'late') {
-                        $totals['late_count']++;
-                    }
-                    if ((int) $log->undertime_minutes > 0 || $log->attendance_status === 'undertime') {
-                        $totals['undertime_count']++;
-                    }
-                } elseif ($leaveDays->has($date)) {
-                    $totals['leave_days']++;
-                }
-
-                $overtime = (int) ($overtimeMinutes->get($date) ?? 0);
-                $totals['overtime_minutes'] += $overtime;
-
-                $rows[] = [
-                    'date'                 => $date,
-                    'day'                  => $day->format('D'),
-                    'time_in'              => $log?->time_in,
-                    'time_out_am'          => $log?->time_out_am,
-                    'time_in_pm'           => $log?->time_in_pm,
-                    'time_out'             => $log?->time_out,
-                    'time_in_method'       => $log?->time_in_method,
-                    'time_out_method'      => $log?->time_out_method,
-                    'status'               => $log?->attendance_status ?? ($leaveDays->has($date) ? 'leave' : null),
-                    'late_minutes'         => (int) ($log?->late_minutes ?? 0),
-                    'undertime_minutes'    => (int) ($log?->undertime_minutes ?? 0),
-                    'raw_minutes'          => $hours['raw_minutes'] ?? null,
-                    'break_minutes'        => $hours['break_minutes'] ?? null,
-                    'regular_minutes'      => $regular,
-                    'beyond_shift_minutes' => $hours['beyond_shift_minutes'] ?? null,
-                    'worked_minutes'       => $regular,
-                    'overtime_minutes'     => $overtime,
-                    'is_edited'            => (bool) ($log?->is_edited ?? false),
-                    'edit_remark'          => $log?->edit_remark,
-                ];
-            }
-
-            $totals['worked_minutes'] = $totals['regular_minutes'];
-            $totals['total_minutes'] = $totals['regular_minutes'] + $totals['overtime_minutes'];
+            // One shared calculation (also used by Payroll, step P3), so every screen shows the same numbers
+            $dtr = app(DtrCalculator::class)->calculate($employee->id, $from, $to);
 
             return response()->json([
                 'status'  => 1,
@@ -293,8 +160,8 @@ class AttendanceController extends Controller
                     'employee' => $employee,
                     'date_from' => $from->toDateString(),
                     'date_to'   => $to->toDateString(),
-                    'rows'      => $rows,
-                    'totals'    => $totals,
+                    'rows'      => $dtr['rows'],
+                    'totals'    => $dtr['totals'],
                 ],
             ]);
         } catch (AuthorizationException $e) {
