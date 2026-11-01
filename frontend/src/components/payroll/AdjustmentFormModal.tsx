@@ -23,10 +23,16 @@ export default function AdjustmentFormModal({ editing, options, defaultPeriodId,
   const toast = useToast();
   const editablePeriods = options.periods.filter((p) => p.editable);
 
+  // Use the filtered period only when it can still take adjustments; otherwise the first editable one
+  const initialPeriodId =
+    defaultPeriodId !== null && editablePeriods.some((p) => p.id === defaultPeriodId)
+      ? defaultPeriodId
+      : editablePeriods[0]?.id ?? '';
+
   const [employee, setEmployee] = useState<{ id: number; label: string } | null>(
     editing ? { id: editing.employee_id, label: `${editing.full_name} (${editing.employment_id})` } : null
   );
-  const [periodId, setPeriodId] = useState(String(defaultPeriodId ?? editablePeriods[0]?.id ?? ''));
+  const [periodId, setPeriodId] = useState(String(initialPeriodId));
   const [kind, setKind] = useState<AdjustmentKind>(editing?.kind ?? 'earning');
   const [typeId, setTypeId] = useState('');
   const [amount, setAmount] = useState(editing?.amount ?? '');
@@ -35,6 +41,7 @@ export default function AdjustmentFormModal({ editing, options, defaultPeriodId,
   const [saving, setSaving] = useState(false);
 
   const types = kind === 'earning' ? options.earning_types : options.deduction_types;
+  const noEditablePeriod = !editing && editablePeriods.length === 0;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -65,6 +72,11 @@ export default function AdjustmentFormModal({ editing, options, defaultPeriodId,
   return (
     <Modal open title={editing ? 'Change adjustment' : 'Add adjustment'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        {noEditablePeriod && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            There is no payroll period that is still Draft, Open or Computed. Create or reopen a period first, then add the adjustment.
+          </p>
+        )}
         {!editing && (
           <>
             <FormField label="Employee" error={errors.employee_id?.[0]}>
@@ -113,7 +125,7 @@ export default function AdjustmentFormModal({ editing, options, defaultPeriodId,
         </FormField>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" loading={saving}>{editing ? 'Save changes' : 'Add adjustment'}</Button>
+          <Button type="submit" loading={saving} disabled={noEditablePeriod}>{editing ? 'Save changes' : 'Add adjustment'}</Button>
         </div>
       </form>
     </Modal>
