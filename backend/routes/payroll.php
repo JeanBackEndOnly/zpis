@@ -6,6 +6,7 @@ use App\Http\Controllers\Payroll\HolidaysController;
 use App\Http\Controllers\Payroll\PayProfilesController;
 use App\Http\Controllers\Payroll\PayrollTablesController;
 use App\Support\Payroll\PayrollTableDefinitions;
+use App\Http\Controllers\Payroll\PayrollPeriodsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -94,4 +95,17 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.retire');
         Route::delete('payroll-tables/{table}/{id}', [PayrollTablesController::class, 'destroy'])
             ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.destroy');
+
+                // P2: Payroll Periods (create, generate a year, change dates, open, close)
+        Route::get('payroll-periods', [PayrollPeriodsController::class, 'index'])->name('payroll-periods.index');
+        Route::post('payroll-periods', [PayrollPeriodsController::class, 'store'])->name('payroll-periods.store');
+        Route::post('payroll-periods/generate', [PayrollPeriodsController::class, 'generate'])->name('payroll-periods.generate');
+        Route::get('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'show'])
+            ->whereNumber('payroll_period')->name('payroll-periods.show');
+        Route::put('payroll-periods/{payroll_period}', [PayrollPeriodsController::class, 'update'])
+            ->whereNumber('payroll_period')->name('payroll-periods.update');
+        Route::post('payroll-periods/{payroll_period}/open', [PayrollPeriodsController::class, 'open'])
+            ->whereNumber('payroll_period')->name('payroll-periods.open');
+        Route::post('payroll-periods/{payroll_period}/close', [PayrollPeriodsController::class, 'close'])
+            ->whereNumber('payroll_period')->name('payroll-periods.close');
     });

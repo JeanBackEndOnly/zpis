@@ -34,7 +34,7 @@ export const payrollNav: NavItem[] = [
     icon: Banknote,
     children: [
       { label: 'Payroll Dashboard', to: '/payroll/dashboard' }, // P11
-      { label: 'Payroll Periods', to: '/payroll/periods' }, // P2
+      { label: 'Payroll Periods', to: '/payroll/periods' }, // P2 (built)
       { label: 'Payroll Run', to: '/payroll/run' }, // P6
       { label: 'Pay Profiles and Rates', to: '/payroll/pay-profiles' }, // P1 (built)
       { label: 'Adjustments', to: '/payroll/adjustments' }, // P4
@@ -56,7 +56,6 @@ export const payrollPages: { path: string; title: string }[] = [
   { path: 'my-payslip', title: 'My Payslip' },
   { path: 'all-payslips', title: 'All Payslips' },
   { path: 'dashboard', title: 'Payroll Dashboard' },
-  { path: 'periods', title: 'Payroll Periods' },
   { path: 'run', title: 'Payroll Run' },
   { path: 'adjustments', title: 'Adjustments' },
   { path: 'deductions', title: 'Deductions and Loans' },
