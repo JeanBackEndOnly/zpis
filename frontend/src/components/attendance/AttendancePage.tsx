@@ -46,6 +46,26 @@ export interface AttendanceViewService {
 const statuses = Object.keys(attendanceStatusLabels) as AttendanceStatus[];
 const emptySummary: AttendanceSummary = { present: 0, late: 0, leave: 0, absent: 0, undertime: 0 };
 
+// Column heading of a punch: the main label and, for the break punches, a small "(Break)" line under it
+function PunchHead({ label, sub }: { label: string; sub?: string }) {
+  return (
+    <th className="whitespace-nowrap px-4 py-3">
+      <span className="block">{label}</span>
+      {sub && <span className="block text-[11px] font-normal text-gray-400">{sub}</span>}
+    </th>
+  );
+}
+
+// One punch of the day: the time and, when known, how it was recorded (fingerprint or face)
+function PunchCell({ time, method }: { time: string | null; method?: string | null }) {
+  return (
+    <td className="whitespace-nowrap px-4 py-3 text-gray-600">
+      {formatTime(time)}
+      {time && method && <span className="ml-1 text-xs text-gray-400">({method})</span>}
+    </td>
+  );
+}
+
 const rangeOptions: { key: RangeKey; label: string }[] = [
   { key: 'first', label: '1st – 15th' },
   { key: 'second', label: '16th – end of month' },
@@ -214,8 +234,10 @@ function Logs({ service }: { service: AttendanceViewService }) {
             <tr>
               <th className="px-4 py-3">Employee</th>
               <th className="px-4 py-3">Date</th>
-              <th className="px-4 py-3">Time in</th>
-              <th className="px-4 py-3">Time out</th>
+              <PunchHead label="Time in" />
+              <PunchHead label="Time out" sub="(Break)" />
+              <PunchHead label="Time in" sub="(Break)" />
+              <PunchHead label="Time out" />
               <th className="px-4 py-3">Late</th>
               <th className="px-4 py-3">Undertime</th>
               <th className="px-4 py-3">Status</th>
@@ -224,7 +246,7 @@ function Logs({ service }: { service: AttendanceViewService }) {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={canEdit ? 8 : 7} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
+              <tr><td colSpan={canEdit ? 10 : 9} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
             ) : data?.data.length ? (
               data.data.map((log) => {
                 const info = log.employee_information;
@@ -244,14 +266,10 @@ function Logs({ service }: { service: AttendanceViewService }) {
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-600">{formatDate(log.date)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-gray-600">
-                      {formatTime(log.time_in)}
-                      {log.time_in_method && <span className="ml-1 text-xs text-gray-400">({log.time_in_method})</span>}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-gray-600">
-                      {formatTime(log.time_out)}
-                      {log.time_out_method && <span className="ml-1 text-xs text-gray-400">({log.time_out_method})</span>}
-                    </td>
+                    <PunchCell time={log.time_in} method={log.time_in_method} />
+                    <PunchCell time={log.time_out_am} method={log.time_out_am_method} />
+                    <PunchCell time={log.time_in_pm} method={log.time_in_pm_method} />
+                    <PunchCell time={log.time_out} method={log.time_out_method} />
                     <td className="px-4 py-3 text-gray-600">{formatMinutes(log.late_minutes)}</td>
                     <td className="px-4 py-3 text-gray-600">{formatMinutes(log.undertime_minutes)}</td>
                     <td className="px-4 py-3">
@@ -272,7 +290,7 @@ function Logs({ service }: { service: AttendanceViewService }) {
                 );
               })
             ) : (
-              <tr><td colSpan={canEdit ? 8 : 7} className="px-4 py-12 text-center text-gray-400">No attendance logs found.</td></tr>
+              <tr><td colSpan={canEdit ? 10 : 9} className="px-4 py-12 text-center text-gray-400">No attendance logs found.</td></tr>
             )}
           </tbody>
         </table>
@@ -457,9 +475,10 @@ function DtrView({ service }: { service: AttendanceViewService }) {
               <thead className="bg-gray-50 text-xs font-medium text-gray-500">
                 <tr>
                   <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Time in</th>
-                  <th className="px-4 py-3">Time out</th>
-                  <th className="px-4 py-3">Break</th>
+                  <PunchHead label="Time in" />
+                  <PunchHead label="Time out" sub="(Break)" />
+                  <PunchHead label="Time in" sub="(Break)" />
+                  <PunchHead label="Time out" />
                   <th className="px-4 py-3">Regular</th>
                   <th className="px-4 py-3">Overtime</th>
                   <th className="px-4 py-3">Late</th>
@@ -469,7 +488,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={9} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
+                  <tr><td colSpan={10} className="px-4 py-10 text-center text-gray-400">Loading...</td></tr>
                 ) : dtr ? (
                   dtr.rows.map((row) => (
                     <tr
@@ -478,8 +497,9 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                     >
                       <td className="whitespace-nowrap px-4 py-2.5">{row.day}, {formatDate(row.date)}</td>
                       <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_in)}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_out_am)}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_in_pm)}</td>
                       <td className="whitespace-nowrap px-4 py-2.5">{formatTime(row.time_out)}</td>
-                      <td className="px-4 py-2.5">{formatMinutes(row.break_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.regular_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.overtime_minutes)}</td>
                       <td className="px-4 py-2.5">{formatMinutes(row.late_minutes)}</td>
@@ -491,7 +511,7 @@ function DtrView({ service }: { service: AttendanceViewService }) {
                     </tr>
                   ))
                 ) : (
-                  <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
+                  <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-400">No data.</td></tr>
                 )}
               </tbody>
             </table>

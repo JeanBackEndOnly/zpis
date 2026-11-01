@@ -24,6 +24,8 @@ function EditForm({ log, onClose, onSave }: FormProps) {
   const info = log.employee_information;
 
   const [timeIn, setTimeIn] = useState(toInputTime(log.time_in));
+  const [timeOutAm, setTimeOutAm] = useState(toInputTime(log.time_out_am));
+  const [timeInPm, setTimeInPm] = useState(toInputTime(log.time_in_pm));
   const [timeOut, setTimeOut] = useState(toInputTime(log.time_out));
   const [status, setStatus] = useState<AttendanceStatus | ''>(log.attendance_status ?? '');
   const [lateMinutes, setLateMinutes] = useState(String(log.late_minutes ?? 0));
@@ -38,6 +40,11 @@ function EditForm({ log, onClose, onSave }: FormProps) {
     const next: Record<string, string> = {};
 
     if (!timeIn) next.time_in = 'The time in is required.';
+    if (timeOutAm && timeOutAm < timeIn) next.time_out_am = 'The break time out cannot be earlier than the time in.';
+    if (timeInPm && !timeOutAm) next.time_in_pm = 'Enter the break time out first.';
+    else if (timeInPm && timeOutAm && timeInPm < timeOutAm) {
+      next.time_in_pm = 'The time in after break cannot be earlier than the break time out.';
+    }
     if (!status) next.attendance_status = 'Please choose a status.';
 
     const late = Number(lateMinutes);
@@ -71,6 +78,8 @@ function EditForm({ log, onClose, onSave }: FormProps) {
     try {
       await onSave(log.id, {
         time_in: timeIn,
+        time_out_am: timeOutAm || null,
+        time_in_pm: timeInPm || null,
         time_out: timeOut || null,
         attendance_status: status as AttendanceStatus,
         late_minutes: Number(lateMinutes),
@@ -102,6 +111,12 @@ function EditForm({ log, onClose, onSave }: FormProps) {
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
         <FormField label="Time in" error={errors.time_in}>
           <input type="time" className="input" value={timeIn} onChange={(e) => setTimeIn(e.target.value)} />
+        </FormField>
+        <FormField label="Time out (Break)" error={errors.time_out_am} hint="Leave empty if there is no break scan.">
+          <input type="time" className="input" value={timeOutAm} onChange={(e) => setTimeOutAm(e.target.value)} />
+        </FormField>
+        <FormField label="Time in (Break)" error={errors.time_in_pm} hint="Back from the break. Leave empty if not scanned.">
+          <input type="time" className="input" value={timeInPm} onChange={(e) => setTimeInPm(e.target.value)} />
         </FormField>
         <FormField label="Time out" error={errors.time_out} hint="Leave empty if the employee has not checked out.">
           <input type="time" className="input" value={timeOut} onChange={(e) => setTimeOut(e.target.value)} />

@@ -15,8 +15,10 @@ interface AttendanceListResponse extends ApiResponse<PaginatedResponse<Attendanc
 
 // What HR sends when editing a log (a remark is always required)
 export interface AttendanceUpdatePayload {
-  time_in: string; // "HH:mm"
-  time_out: string | null; // "HH:mm" or null
+  time_in: string; // "HH:mm" (time in)
+  time_out_am: string | null; // "HH:mm" or null (time out for break)
+  time_in_pm: string | null; // "HH:mm" or null (time in after break)
+  time_out: string | null; // "HH:mm" or null (time out, end of the day)
   attendance_status: AttendanceStatus;
   late_minutes: number;
   undertime_minutes: number;

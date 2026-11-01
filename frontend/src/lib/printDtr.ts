@@ -72,6 +72,8 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
           <td class="c">${escapeHtml(shortDate(row.date))}</td>
           <td class="c">${escapeHtml(row.day)}</td>
           <td class="c">${escapeHtml(formatTime(row.time_in))}</td>
+          <td class="c">${escapeHtml(formatTime(row.time_out_am))}</td>
+          <td class="c">${escapeHtml(formatTime(row.time_in_pm))}</td>
           <td class="c">${escapeHtml(formatTime(row.time_out))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.regular_minutes))}</td>
           <td class="c">${escapeHtml(formatMinutes(row.late_minutes))}</td>
@@ -111,8 +113,10 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
   .info .gap { width: 18px; }
 
   table.dtr { width: 100%; border-collapse: collapse; }
-  .dtr th, .dtr td { border: 1px solid #222; padding: 2.2px 5px; }
-  .dtr th { background: #e9e9e9; font-size: 9.5px; text-transform: uppercase; letter-spacing: .3px; }
+  .dtr th, .dtr td { border: 1px solid #222; padding: 2.2px 3px; }
+  .dtr td { font-size: 9.5px; }
+  .dtr th { background: #e9e9e9; font-size: 8.5px; text-transform: uppercase; letter-spacing: .2px; line-height: 1.25; }
+  .dtr th small { display: block; font-size: 7.5px; font-weight: 400; letter-spacing: 0; }
   .dtr td.c { text-align: center; white-space: nowrap; }
   .dtr tr.off td { background: #f2f2f2; color: #666; }
   .dtr tfoot td { background: #e9e9e9; font-weight: 700; }
@@ -164,21 +168,23 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
   <table class="dtr">
     <thead>
       <tr>
-        <th style="width:12%">Date</th>
-        <th style="width:8%">Day</th>
-        <th style="width:12%">Time in</th>
-        <th style="width:12%">Time out</th>
-        <th style="width:10%">Regular</th>
-        <th style="width:9%">Late</th>
-        <th style="width:10%">Undertime</th>
-        <th style="width:10%">Overtime</th>
+        <th style="width:8.5%">Date</th>
+        <th style="width:6%">Day</th>
+        <th style="width:9.5%">Time in</th>
+        <th style="width:9.5%">Time out<small>(Break)</small></th>
+        <th style="width:9.5%">Time in<small>(Break)</small></th>
+        <th style="width:9.5%">Time out</th>
+        <th style="width:8%">Regular</th>
+        <th style="width:6.5%">Late</th>
+        <th style="width:8%">Under-time</th>
+        <th style="width:8%">Over-time</th>
         <th>Remarks</th>
       </tr>
     </thead>
     <tbody>${rows}</tbody>
     <tfoot>
       <tr>
-        <td colspan="4" style="text-align:right">TOTAL</td>
+        <td colspan="6" style="text-align:right">TOTAL</td>
         <td class="c">${escapeHtml(formatMinutes(t.regular_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.late_minutes))}</td>
         <td class="c">${escapeHtml(formatMinutes(t.undertime_minutes))}</td>
@@ -200,7 +206,7 @@ function buildHtml(dtr: Dtr, logoUrl: string) {
     <span><b>Total hours:</b> ${escapeHtml(formatMinutes(t.total_minutes))}</span>
     <span><b>Break (lunch):</b> ${escapeHtml(formatMinutes(t.break_minutes))}</span>
   </div>
-  <div class="legend">Days with no time in / time out are shown as “—”. “Edited” means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.</div>
+  <div class="legend">Time out (Break) and Time in (Break) are the scans when the employee leaves for and returns from the break. Missing scans are shown as “—”. “Edited” means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.</div>
 
   <p class="cert">
     I CERTIFY on my honor that the above is a true and correct report of the hours of work performed,

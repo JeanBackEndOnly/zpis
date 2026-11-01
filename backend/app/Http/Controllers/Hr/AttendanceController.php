@@ -32,11 +32,12 @@ class AttendanceController extends AdminAttendanceController
     ];
 
     // The fields HR may change
-    private const EDITABLE = ['time_in', 'time_out', 'attendance_status', 'late_minutes', 'undertime_minutes'];
+    private const EDITABLE = ['time_in', 'time_out_am', 'time_in_pm', 'time_out', 'attendance_status', 'late_minutes', 'undertime_minutes'];
 
     /**
      * PUT /hr/attendance/{attendance}
-     *     time_in (H:i), time_out (H:i or empty), attendance_status, late_minutes,
+     *     time_in (H:i), time_out_am (H:i or empty, going on break), time_in_pm (H:i or empty,
+     *     back from break), time_out (H:i or empty), attendance_status, late_minutes,
      *     undertime_minutes, edit_remark (required)
      */
     public function update(Request $request, Attendance $attendance): JsonResponse
@@ -54,6 +55,8 @@ class AttendanceController extends AdminAttendanceController
 
             $validator = Validator::make($request->all(), [
                 'time_in'           => ['required', 'date_format:H:i'],
+                'time_out_am'       => ['nullable', 'date_format:H:i'],
+                'time_in_pm'        => ['nullable', 'date_format:H:i'],
                 'time_out'          => ['nullable', 'date_format:H:i'],
                 'attendance_status' => ['required', Rule::in(Attendance::STATUSES)],
                 'late_minutes'      => ['required', 'integer', 'min:0', 'max:1440'],
@@ -62,6 +65,8 @@ class AttendanceController extends AdminAttendanceController
             ], [
                 'time_in.required'           => 'The time in is required.',
                 'time_in.date_format'        => 'The time in must use the format HH:mm.',
+                'time_out_am.date_format'    => 'The break time out must use the format HH:mm.',
+                'time_in_pm.date_format'     => 'The time in after break must use the format HH:mm.',
                 'time_out.date_format'       => 'The time out must use the format HH:mm.',
                 'attendance_status.required' => 'Please choose a status.',
                 'attendance_status.in'       => 'The selected status is not valid.',
@@ -79,8 +84,35 @@ class AttendanceController extends AdminAttendanceController
 
             $input = $validator->validated();
 
+            // The break punches must follow the order of the day: time in, break out, break in
+            $breakOut = $input['time_out_am'] ?? null;
+            $breakIn  = $input['time_in_pm'] ?? null;
+
+            if ($breakIn && ! $breakOut) {
+                return $this->invalidInput(
+                    'Enter the break time out before the time in after break.',
+                    ['time_in_pm' => ['Enter the break time out first.']],
+                );
+            }
+
+            if ($breakOut && $breakOut < $input['time_in']) {
+                return $this->invalidInput(
+                    'The break time out cannot be earlier than the time in.',
+                    ['time_out_am' => ['The break time out cannot be earlier than the time in.']],
+                );
+            }
+
+            if ($breakIn && $breakOut && $breakIn < $breakOut) {
+                return $this->invalidInput(
+                    'The time in after break cannot be earlier than the break time out.',
+                    ['time_in_pm' => ['The time in after break cannot be earlier than the break time out.']],
+                );
+            }
+
             $new = [
                 'time_in'           => $this->keepSeconds($attendance->time_in, $input['time_in']),
+                'time_out_am'       => empty($input['time_out_am']) ? null : $this->keepSeconds($attendance->time_out_am, $input['time_out_am']),
+                'time_in_pm'        => empty($input['time_in_pm']) ? null : $this->keepSeconds($attendance->time_in_pm, $input['time_in_pm']),
                 'time_out'          => empty($input['time_out']) ? null : $this->keepSeconds($attendance->time_out, $input['time_out']),
                 'attendance_status' => $input['attendance_status'],
                 'late_minutes'      => (int) $input['late_minutes'],

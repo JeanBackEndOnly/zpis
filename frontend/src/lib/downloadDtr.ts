@@ -94,11 +94,13 @@ export async function downloadDtrPdf(dtr: Dtr) {
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin, bottom: 14 },
-    head: [['Date', 'Day', 'Time in', 'Time out', 'Regular', 'Late', 'Undertime', 'Overtime', 'Remarks']],
+    head: [['Date', 'Day', 'Time in', 'Time out\n(Break)', 'Time in\n(Break)', 'Time out', 'Regular', 'Late', 'Undertime', 'Overtime', 'Remarks']],
     body: dtr.rows.map((row) => [
       shortDate(row.date),
       row.day,
       formatTime(row.time_in),
+      formatTime(row.time_out_am),
+      formatTime(row.time_in_pm),
       formatTime(row.time_out),
       formatMinutes(row.regular_minutes),
       formatMinutes(row.late_minutes),
@@ -108,7 +110,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
     ]),
     foot: [
       [
-        { content: 'TOTAL', colSpan: 4, styles: { halign: 'right' } },
+        { content: 'TOTAL', colSpan: 6, styles: { halign: 'right' } },
         formatMinutes(t.regular_minutes),
         formatMinutes(t.late_minutes),
         formatMinutes(t.undertime_minutes),
@@ -118,10 +120,10 @@ export async function downloadDtrPdf(dtr: Dtr) {
     ],
     showFoot: 'lastPage',
     theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 8, cellPadding: 0.75, lineColor: [34, 34, 34], lineWidth: 0.15, textColor: 17, halign: 'center' },
-    headStyles: { fillColor: [233, 233, 233], textColor: 17, fontStyle: 'bold', fontSize: 7.5 },
+    styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 0.75, lineColor: [34, 34, 34], lineWidth: 0.15, textColor: 17, halign: 'center' },
+    headStyles: { fillColor: [233, 233, 233], textColor: 17, fontStyle: 'bold', fontSize: 7, valign: 'middle' },
     footStyles: { fillColor: [233, 233, 233], textColor: 17, fontStyle: 'bold' },
-    columnStyles: { 8: { halign: 'left' } },
+    columnStyles: { 10: { halign: 'left' } },
     didParseCell: (data) => {
       // shade weekends that have no log
       if (data.section === 'body') {
@@ -172,7 +174,7 @@ export async function downloadDtrPdf(dtr: Dtr) {
 
   doc.setFontSize(7.5).setTextColor(85);
   const legend = doc.splitTextToSize(
-    'Days with no time in / time out are shown as "—". "Edited" means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.',
+    'Time out (Break) and Time in (Break) are the scans when the employee leaves for and returns from the break. Missing scans are shown as "—". "Edited" means the record was corrected by HR. Regular hours are the time inside the scheduled shift, without the lunch break. Overtime is the approved overtime requests of that day.',
     pageW - margin * 2,
   );
   doc.text(legend, margin, y + 10);
@@ -227,13 +229,14 @@ export function downloadDtrCsv(dtr: Dtr) {
     ['Unit / Section', dtr.employee.unit_section?.unit_section_name ?? ''],
     ['Position', dtr.employee.position?.position_title ?? ''],
     [],
-    ['Date', 'Day', 'Time in', 'Time out', 'Break', 'Regular', 'Late', 'Undertime', 'Overtime (approved)', 'Total', 'Remarks'],
+    ['Date', 'Day', 'Time in', 'Time out (Break)', 'Time in (Break)', 'Time out', 'Regular', 'Late', 'Undertime', 'Overtime (approved)', 'Total', 'Remarks'],
     ...dtr.rows.map((row) => [
       row.date.slice(0, 10),
       row.day,
       formatTime(row.time_in),
+      formatTime(row.time_out_am),
+      formatTime(row.time_in_pm),
       formatTime(row.time_out),
-      formatMinutes(row.break_minutes),
       formatMinutes(row.regular_minutes),
       formatMinutes(row.late_minutes),
       formatMinutes(row.undertime_minutes),
@@ -246,7 +249,8 @@ export function downloadDtrCsv(dtr: Dtr) {
       '',
       '',
       '',
-      formatMinutes(t.break_minutes),
+      '',
+      '',
       formatMinutes(t.regular_minutes),
       formatMinutes(t.late_minutes),
       formatMinutes(t.undertime_minutes),
