@@ -14,6 +14,7 @@ import {
   Table2,
   UserCog,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { UserRole } from '../../types/user';
@@ -37,8 +38,8 @@ export type NavItem = NavLinkItem | NavGroupItem;
 
 /**
  * Admin sidebar, in the order of "Navigation Requirements by Role" (section 3).
- * - Payroll items are added one step at a time. Done: Payroll Settings (A1), Holidays (A2) and Payroll Tables (A3). Still to come: Payslip group (A5, A6),
- *   Payroll Approvals (A4) and Payroll Reports (A7).
+ * - Payroll items are added one step at a time. Done: Payroll Settings (A1), Holidays (A2), Payroll Tables (A3) and My Payslip (A5). Still to come:
+ *   All Payslips (A6), the Payroll Approvals screen (A4) and Payroll Reports (A7).
  * - "201 Files" holds My 201 File (the admin's own file) and Employee 201 Documents (any employee).
  * - Scheduling: the admin views every schedule. If the admin heads a department / unit section, the schedule is
  *   filed under "My Schedule Requests" and HR approves it (the admin never assigns schedules directly).
@@ -85,6 +86,11 @@ export const adminNav: NavItem[] = [
       { label: 'Unit Section', to: '/admin/unit-sections' },
       { label: 'Position', to: '/admin/positions' },
     ],
+  },
+  {
+    label: 'Payslip',
+    icon: Wallet,
+    children: [{ label: 'My Payslip', to: '/admin/my-payslip' }], // A5, admin only. All Payslips is added in A6
   },
   { label: 'Payroll Settings', icon: SlidersHorizontal, to: '/admin/payroll-settings' }, // A1, admin only
   { label: 'Holidays', icon: Flag, to: '/admin/holidays' }, // A2, admin only (Payroll has its own copy in its menu)

@@ -215,8 +215,10 @@ export default function App() {
                 <Route path="overtime" element={<HrOvertimeRequests />} />
                 <Route path="my-overtime" element={<HrMyOvertime />} />
                 <Route path="attendance" element={<HrAttendance />} />
+
                 {/* Payslip group (H1): HR's own released payslips, the same page as every role */}
                 <Route path="my-payslip" element={<MyPayslip />} />
+
                 <Route path="announcements" element={<HrAnnouncements />} />
                 <Route path="user-logs" element={<HrUserLogs />} />
                 <Route path="account-settings" element={<HrAccountSettings />} />
@@ -312,6 +314,9 @@ export default function App() {
                 <Route path="my-schedule" element={<EmployeeMySchedule />} />
                 <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
                 <Route path="account-settings" element={<EmployeeAccountSettings />} />
+
+                {/* Payslip group (P8): Payroll's own released payslips, the same page as every role */}
+                <Route path="my-payslip" element={<MyPayslip />} />
 
                 {/* Payroll group pages that are built */}
                 <Route path="holidays" element={<PayrollHolidays />} />
