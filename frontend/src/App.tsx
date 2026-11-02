@@ -92,6 +92,7 @@ import PayrollPeriodDetail from './pages/payroll/PayrollPeriodDetail';
 import AttendanceSummaries from './pages/payroll/AttendanceSummaries';
 import Adjustments from './pages/payroll/Adjustments';
 import Deductions from './pages/payroll/Deductions';
+import MyPayslip from './pages/payslip/MyPayslip';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -131,7 +132,7 @@ const headBuiltPaths = new Set([
 ]);
 
 // Employee pages that are built. Every other Employee page in employeePages is still "coming soon".
-const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-schedule', 'my-201-file', 'account-settings']);
+const employeeBuiltPaths = new Set(['my-leave', 'my-overtime', 'my-schedule', 'my-201-file', 'my-payslip', 'account-settings']);
 
 // HR has its own panel at /hr, so HR users who land on /admin are sent there
 function AdminHome() {
@@ -168,6 +169,7 @@ export default function App() {
                 <Route element={<RequireAuth roles={['admin']} />}>
                   <Route path="employees/:id" element={<EmployeeProfile />} />
                   <Route path="my-201-file" element={<MyPersonnelFile />} />
+                  <Route path="my-payslip" element={<MyPayslip />} />
                   <Route path="personnel-201-files" element={<Personnel201Files />} />
                   <Route path="personnel-201-files/:id" element={<EmployeeFiles />} />
                   <Route path="departments" element={<Departments />} />

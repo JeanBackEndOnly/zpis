@@ -23,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
             // Payroll role only (payroll group). See routes/payroll.php
             Route::middleware('api')->prefix('api')->group(base_path('routes/payroll.php'));
+
+            // My Payslip for every signed-in role. See routes/payslips.php
+            Route::middleware('api')->prefix('api')->group(base_path('routes/payslips.php'));
         },
     )
     ->booting(function () {
