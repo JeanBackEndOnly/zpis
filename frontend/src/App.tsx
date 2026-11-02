@@ -127,6 +127,7 @@ const headBuiltPaths = new Set([
   'my-overtime',
   'overtime-endorsements',
   'my-201-file',
+  'my-payslip',
   'announcements',
   'account-settings',
 ]);
@@ -250,6 +251,9 @@ export default function App() {
 
                 {/* Manage 201 Files */}
                 <Route path="my-201-file" element={<HeadMyPersonnelFile />} />
+
+                {/* Payslip (K1): the head's own released payslips only */}
+                <Route path="my-payslip" element={<MyPayslip />} />
 
                 {/* Manage Announcement */}
                 <Route path="announcements" element={<HeadAnnouncements />} />
