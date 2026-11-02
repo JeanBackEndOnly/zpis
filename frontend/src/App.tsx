@@ -42,6 +42,7 @@ import AdminScheduleRequests from './pages/admin/ScheduleRequests';
 import ArchivedAccounts from './pages/admin/ArchivedAccounts';
 import HrAccountSettings from './pages/hr/AccountSettings';
 import HrAccounts from './pages/hr/Accounts';
+import HrAllPayslips from './pages/hr/AllPayslips';
 import HrAnnouncements from './pages/hr/Announcements';
 import HrAttendance from './pages/hr/Attendance';
 import HrBiometricVerify from './pages/hr/BiometricVerify';
@@ -117,6 +118,7 @@ const hrBuiltPaths = new Set([
   'account-settings',
   'attendance',
   'my-payslip',
+  'all-payslips',
 ]);
 
 // Head pages that are built. Every other Head page in headPages is still "coming soon".
@@ -218,6 +220,8 @@ export default function App() {
 
                 {/* Payslip group (H1): HR's own released payslips, the same page as every role */}
                 <Route path="my-payslip" element={<MyPayslip />} />
+                {/* Payslip group (H2): every employee's released payslip, drafts excluded */}
+                <Route path="all-payslips" element={<HrAllPayslips />} />
 
                 <Route path="announcements" element={<HrAnnouncements />} />
                 <Route path="user-logs" element={<HrUserLogs />} />

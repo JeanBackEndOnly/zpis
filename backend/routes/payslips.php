@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Hr\PayslipsController as PayslipsControllerHr;
 use App\Http\Controllers\MyPayslipsController;
 use Illuminate\Support\Facades\Route;
 
@@ -17,4 +18,21 @@ Route::middleware(['auth:sanctum', 'throttle:api'])
         Route::get('/', [MyPayslipsController::class, 'index'])->name('index');
         Route::get('{payslip}', [MyPayslipsController::class, 'show'])->whereNumber('payslip')->name('show');
         Route::get('{payslip}/file', [MyPayslipsController::class, 'file'])->whereNumber('payslip')->name('file');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| All Payslips for HR (step H2) -> /api/hr/payslips
+|--------------------------------------------------------------------------
+| HR searches any employee's RELEASED payslip (drafts stay with Payroll and Admin, enforced by PayslipPolicy).
+| Open, download and print. Every view is logged with who opened whose payslip.
+*/
+Route::middleware(['auth:sanctum', 'hr', 'throttle:hr'])
+    ->prefix('hr/payslips')
+    ->name('hr.payslips.')
+    ->group(function () {
+        Route::get('options', [PayslipsControllerHr::class, 'options'])->name('options');
+        Route::get('/', [PayslipsControllerHr::class, 'index'])->name('index');
+        Route::get('{payslip}', [PayslipsControllerHr::class, 'show'])->whereNumber('payslip')->name('show');
+        Route::get('{payslip}/file', [PayslipsControllerHr::class, 'file'])->whereNumber('payslip')->name('file');
     });

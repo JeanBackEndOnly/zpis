@@ -69,7 +69,10 @@ export const hrNav: NavItem[] = [
   {
     label: 'Payslip',
     icon: Wallet,
-    children: [{ label: 'My Payslip', to: '/hr/my-payslip' }],
+    children: [
+      { label: 'My Payslip', to: '/hr/my-payslip' },
+      { label: 'All Payslips', to: '/hr/all-payslips' },
+    ],
   },
   { label: 'Announcements', icon: Megaphone, to: '/hr/announcements' },
   { label: 'User Logs', icon: ScrollText, to: '/hr/user-logs' },
@@ -96,6 +99,7 @@ export const hrPages: { path: string; title: string }[] = [
   { path: 'my-schedule', title: 'My Schedule' },
   { path: 'attendance', title: 'Attendance' },
   { path: 'my-payslip', title: 'My Payslip' },
+  { path: 'all-payslips', title: 'All Payslips' },
   { path: 'announcements', title: 'Announcements' },
   { path: 'user-logs', title: 'User Logs' },
   { path: 'account-settings', title: 'Account Settings' },

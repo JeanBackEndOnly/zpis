@@ -94,3 +94,40 @@ export interface PayslipListParams {
   year?: number;
   month?: number;
 }
+
+// All Payslips for HR (payroll step H2). Admin and Payroll reuse these shapes in steps A6 and P9.
+export type PayslipState = 'released' | 'draft';
+
+export interface AllPayslipRow {
+  id: number;
+  employee_id: number;
+  employment_id: string | null;
+  full_name: string;
+  department: string | null;
+  period_id: number;
+  period_start: string;
+  period_end: string;
+  pay_date: string | null;
+  gross: string | null;
+  net: string | null;
+  state: PayslipState;
+  released_at: string | null;
+  reissue_count: number;
+}
+
+export interface AllPayslipOptions {
+  periods: { id: number; period_start: string; period_end: string; status: string }[];
+  departments: { id: number; department_name: string }[];
+}
+
+export interface AllPayslipParams {
+  search?: string;
+  department_id?: number;
+  period_id?: number;
+  page?: number;
+  per_page?: number;
+}
+
+export interface AllPayslipDetail extends PayslipDetail {
+  state: PayslipState;
+}
