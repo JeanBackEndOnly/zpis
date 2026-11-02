@@ -12,6 +12,7 @@ import {
   Settings2,
   UserCog,
   Users,
+  Wallet,
 } from 'lucide-react';
 import type { NavItem } from '../admin/adminNav';
 
@@ -65,6 +66,11 @@ export const hrNav: NavItem[] = [
     ],
   },
   { label: 'Attendance', icon: CalendarCheck, to: '/hr/attendance' },
+  {
+    label: 'Payslip',
+    icon: Wallet,
+    children: [{ label: 'My Payslip', to: '/hr/my-payslip' }],
+  },
   { label: 'Announcements', icon: Megaphone, to: '/hr/announcements' },
   { label: 'User Logs', icon: ScrollText, to: '/hr/user-logs' },
   { label: 'Account Settings', icon: UserCog, to: '/hr/account-settings' },
@@ -89,6 +95,7 @@ export const hrPages: { path: string; title: string }[] = [
   { path: 'employee-schedules', title: 'Employee Schedule' },
   { path: 'my-schedule', title: 'My Schedule' },
   { path: 'attendance', title: 'Attendance' },
+  { path: 'my-payslip', title: 'My Payslip' },
   { path: 'announcements', title: 'Announcements' },
   { path: 'user-logs', title: 'User Logs' },
   { path: 'account-settings', title: 'Account Settings' },

@@ -116,6 +116,7 @@ const hrBuiltPaths = new Set([
   'user-logs',
   'account-settings',
   'attendance',
+  'my-payslip',
 ]);
 
 // Head pages that are built. Every other Head page in headPages is still "coming soon".
@@ -214,6 +215,8 @@ export default function App() {
                 <Route path="overtime" element={<HrOvertimeRequests />} />
                 <Route path="my-overtime" element={<HrMyOvertime />} />
                 <Route path="attendance" element={<HrAttendance />} />
+                {/* Payslip group (H1): HR's own released payslips, the same page as every role */}
+                <Route path="my-payslip" element={<MyPayslip />} />
                 <Route path="announcements" element={<HrAnnouncements />} />
                 <Route path="user-logs" element={<HrUserLogs />} />
                 <Route path="account-settings" element={<HrAccountSettings />} />
