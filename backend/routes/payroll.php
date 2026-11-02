@@ -11,6 +11,8 @@ use App\Http\Controllers\Payroll\AttendanceSummariesController;
 use App\Http\Controllers\Payroll\PayrollAdjustmentsController;
 use App\Http\Controllers\Payroll\PayrollDeductionsController;
 use App\Http\Controllers\Payroll\PayrollRunController;
+use App\Http\Controllers\Payroll\PayrollPayslipsController;
+use App\Http\Controllers\Admin\PayrollApprovalsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -116,6 +118,21 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('payroll_detail')->name('payroll-run.breakdown');
         Route::put('details/{payroll_detail}/hold', [PayrollRunController::class, 'hold'])
             ->whereNumber('payroll_detail')->name('payroll-run.hold');
+
+               
+        // P7: Payslips (draft generation, preview, reprint and reissue; files only through a permission check)
+        Route::get('payroll-periods/{payroll_period}/payslips', [PayrollPayslipsController::class, 'index'])
+            ->whereNumber('payroll_period')->name('payslips.index');
+        Route::post('payroll-periods/{payroll_period}/payslips/generate', [PayrollPayslipsController::class, 'generate'])
+            ->whereNumber('payroll_period')->name('payslips.generate');
+        Route::get('details/{payroll_detail}/payslip-preview', [PayrollPayslipsController::class, 'preview'])
+            ->whereNumber('payroll_detail')->name('payslips.preview');
+        Route::get('payslips/{payslip}/file', [PayrollPayslipsController::class, 'file'])
+            ->whereNumber('payslip')->name('payslips.file');
+        Route::post('payslips/{payslip}/reprint', [PayrollPayslipsController::class, 'reprint'])
+            ->whereNumber('payslip')->name('payslips.reprint');
+        Route::post('payslips/{payslip}/reissue', [PayrollPayslipsController::class, 'reissue'])
+            ->whereNumber('payslip')->name('payslips.reissue');
     });
 
 /*
@@ -160,6 +177,21 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.retire');
         Route::delete('payroll-tables/{table}/{id}', [PayrollTablesController::class, 'destroy'])
             ->where('table', PayrollTableDefinitions::routePattern())->whereNumber('id')->name('payroll-tables.destroy');
+
+                // A4: Payroll Approvals (review, approve, reject, release, reopen)
+        Route::get('payroll-approvals', [PayrollApprovalsController::class, 'index'])->name('payroll-approvals.index');
+        Route::get('payroll-approvals/{payroll_period}', [PayrollApprovalsController::class, 'show'])
+            ->whereNumber('payroll_period')->name('payroll-approvals.show');
+        Route::post('payroll-approvals/{payroll_period}/approve', [PayrollApprovalsController::class, 'approve'])
+            ->whereNumber('payroll_period')->name('payroll-approvals.approve');
+        Route::post('payroll-approvals/{payroll_period}/reject', [PayrollApprovalsController::class, 'reject'])
+            ->whereNumber('payroll_period')->name('payroll-approvals.reject');
+        Route::post('payroll-approvals/{payroll_period}/release', [PayrollApprovalsController::class, 'release'])
+            ->whereNumber('payroll_period')->name('payroll-approvals.release');
+        Route::post('payroll-approvals/{payroll_period}/reopen', [PayrollApprovalsController::class, 'reopen'])
+            ->whereNumber('payroll_period')->name('payroll-approvals.reopen');
+        Route::get('payroll-results/{payroll_detail}', [PayrollApprovalsController::class, 'breakdown'])
+            ->whereNumber('payroll_detail')->name('payroll-approvals.breakdown');
 
         // P2: Payroll Periods (create, generate a year, change dates, open, close)
         Route::get('payroll-periods', [PayrollPeriodsController::class, 'index'])->name('payroll-periods.index');
