@@ -13,6 +13,8 @@ use App\Http\Controllers\Payroll\PayrollDeductionsController;
 use App\Http\Controllers\Payroll\PayrollRunController;
 use App\Http\Controllers\Payroll\PayrollPayslipsController;
 use App\Http\Controllers\Payroll\PayrollReportsController;
+use App\Http\Controllers\Payroll\PayrollDashboardController;
+use App\Http\Controllers\Payroll\PayrollActivityLogController;
 use App\Services\Payroll\PayrollReportService;
 use App\Http\Controllers\Admin\PayrollApprovalsController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +39,12 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
     ->group(function () {
         // F1: proves the signed-in user has payroll access (used by the frontend and tests)
         Route::get('access', AccessController::class)->name('access');
+
+        // P11: Payroll Dashboard (current period, headcount, totals, items blocking the run, recent runs)
+        Route::get('dashboard', [PayrollDashboardController::class, 'show'])->name('dashboard');
+
+        // P12: Payroll Activity Log (payroll events by period, employee, user and action)
+        Route::get('activity-log', [PayrollActivityLogController::class, 'index'])->name('activity-log.index');
 
         // P1: Pay Profiles and Rates (how each employee is paid; the salary is shown but never changed here)
         Route::get('pay-profiles', [PayProfilesController::class, 'index'])->name('pay-profiles.index');
@@ -202,6 +210,16 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->whereNumber('payroll_period')->name('payroll-approvals.reopen');
         Route::get('payroll-results/{payroll_detail}', [PayrollApprovalsController::class, 'breakdown'])
             ->whereNumber('payroll_detail')->name('payroll-approvals.breakdown');
+
+        // A7: Payroll Reports, read only (the same reports as Payroll; no edit or generate action; exports are logged)
+        Route::get('reports/options', [PayrollReportsController::class, 'options'])->name('reports.options');
+        Route::get('reports/{report}', [PayrollReportsController::class, 'show'])
+            ->where('report', implode('|', PayrollReportService::keys()))->name('reports.show');
+        Route::get('reports/{report}/export', [PayrollReportsController::class, 'export'])
+            ->where('report', implode('|', PayrollReportService::keys()))
+            ->middleware('throttle:20,1')->name('reports.export');
+        // The employee search of the "Payroll History" report (list only; Admin cannot change a pay profile)
+        Route::get('pay-profiles', [PayProfilesController::class, 'index'])->name('pay-profiles.index');
 
         // P2: Payroll Periods (create, generate a year, change dates, open, close)
         Route::get('payroll-periods', [PayrollPeriodsController::class, 'index'])->name('payroll-periods.index');

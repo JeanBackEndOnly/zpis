@@ -33,7 +33,7 @@ export const payrollNav: NavItem[] = [
     label: 'Payroll',
     icon: Banknote,
     children: [
-      { label: 'Payroll Dashboard', to: '/payroll/dashboard' }, // P11
+      { label: 'Payroll Dashboard', to: '/payroll/dashboard' }, // P11 (built)
       { label: 'Payroll Periods', to: '/payroll/periods' }, // P2 (built)
       { label: 'Attendance Summaries', to: '/payroll/attendance-summaries' }, // P3 (built)
       { label: 'Payroll Run', to: '/payroll/run' }, // P6
@@ -43,7 +43,7 @@ export const payrollNav: NavItem[] = [
       { label: 'Holidays', to: '/payroll/holidays' }, // A2 (built)
       { label: 'Rate and Contribution Tables', to: '/payroll/tables' }, // A3 (built, view only)
       { label: 'Payroll Reports', to: '/payroll/reports' }, // P10 (built)
-      { label: 'Payroll Activity Log', to: '/payroll/activity-log' }, // P12
+      { label: 'Payroll Activity Log', to: '/payroll/activity-log' }, // P12 (built)
     ],
   },
   { label: 'Account Settings', icon: UserCog, to: '/payroll/account-settings' },
@@ -54,7 +54,5 @@ export const payrollNav: NavItem[] = [
  * When you build one, remove it from this list and add its real <Route> in App.tsx.
  */
 export const payrollPages: { path: string; title: string }[] = [
-  { path: 'dashboard', title: 'Payroll Dashboard' },
   { path: 'run', title: 'Payroll Run' },
-  { path: 'activity-log', title: 'Payroll Activity Log' },
 ];

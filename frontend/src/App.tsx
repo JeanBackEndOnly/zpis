@@ -97,6 +97,8 @@ import MyPayslip from './pages/payslip/MyPayslip';
 import AdminAllPayslips from './pages/admin/AllPayslips';
 import PayrollAllPayslips from './pages/payroll/AllPayslips';
 import PayrollReports from './pages/payroll/PayrollReports';
+import PayrollDashboard from './pages/payroll/PayrollDashboard';
+import PayrollActivityLog from './pages/payroll/ActivityLog';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -197,6 +199,8 @@ export default function App() {
                   <Route path="payroll-settings" element={<PayrollSettings />} />
                   <Route path="holidays" element={<Holidays />} />
                   <Route path="payroll-tables" element={<PayrollTables />} />
+                  {/* A7: Payroll Reports, read only (the same screen as Payroll; the page calls /admin/reports) */}
+                  <Route path="payroll-reports" element={<PayrollReports />} />
                 </Route>
               </Route>
             </Route>
@@ -340,6 +344,10 @@ export default function App() {
                 <Route path="deductions" element={<Deductions />} />
                 {/* P10: Payroll Reports (register, contributions, deductions, overtime, release list, history) */}
                 <Route path="reports" element={<PayrollReports />} />
+                {/* P11: Payroll Dashboard (current period, totals, items blocking the run, recent runs) */}
+                <Route path="dashboard" element={<PayrollDashboard />} />
+                {/* P12: Payroll Activity Log (payroll actions by period, employee, user and action) */}
+                <Route path="activity-log" element={<PayrollActivityLog />} />
 
                 {/* Payslip group + Payroll group: switched on step by step */}
                 {payrollPages.map((page) => (

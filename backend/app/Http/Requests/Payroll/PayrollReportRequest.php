@@ -9,8 +9,10 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * GET /payroll/reports/{report}          the report on screen
+ * GET /payroll/reports/{report}          the report on screen   (Payroll)
  * GET /payroll/reports/{report}/export   the same report as a file (format = pdf, xlsx or csv)
+ * GET /admin/reports/{report}            read-only copy for Admin (A7)
+ * GET /admin/reports/{report}/export     the same, every export is logged
  *
  * Reports only read periods that are Approved, Released or Closed. Every report needs a period,
  * except the payroll history, which needs an employee instead.
@@ -43,7 +45,7 @@ class PayrollReportRequest extends FormRequest
             'payment_method'  => ['nullable', Rule::in(['cash', 'bank'])],
             'year'            => ['nullable', 'integer', 'between:2000,2100'],
             'format'          => [
-                $this->routeIs('payroll.reports.export') ? 'required' : 'nullable',
+                $this->routeIs('payroll.reports.export', 'admin.reports.export') ? 'required' : 'nullable',
                 Rule::in(array_keys(PayrollReportExporter::FORMATS)),
             ],
         ];

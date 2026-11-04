@@ -1,4 +1,5 @@
 import api from '../lib/axios';
+import { payrollApiBase } from '../lib/payrollApiBase';
 import type { ApiResponse } from '../types/api';
 import type {
   PayProfileDetail,
@@ -11,8 +12,9 @@ import type {
 const url = '/payroll/pay-profiles';
 
 export const payProfileService = {
+  // Admin can only list (the employee search of the Payroll Reports screen): /admin/pay-profiles
   list: async (params: PayProfileListParams = {}) =>
-    (await api.get<ApiResponse<PayProfileListData>>(url, { params })).data,
+    (await api.get<ApiResponse<PayProfileListData>>(`${payrollApiBase()}/pay-profiles`, { params })).data,
 
   show: async (employeeId: number) =>
     (await api.get<ApiResponse<PayProfileDetail>>(`${url}/${employeeId}`)).data,
