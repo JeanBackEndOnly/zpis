@@ -36,7 +36,7 @@ export const payrollNav: NavItem[] = [
       { label: 'Payroll Dashboard', to: '/payroll/dashboard' }, // P11 (built)
       { label: 'Payroll Periods', to: '/payroll/periods' }, // P2 (built)
       { label: 'Attendance Summaries', to: '/payroll/attendance-summaries' }, // P3 (built)
-      { label: 'Payroll Run', to: '/payroll/run' }, // P6
+      { label: 'Payroll Run', to: '/payroll/run' }, // P6 (built)
       { label: 'Pay Profiles and Rates', to: '/payroll/pay-profiles' }, // P1 (built)
       { label: 'Adjustments', to: '/payroll/adjustments' }, // P4 (built)
       { label: 'Deductions and Loans', to: '/payroll/deductions' }, // P4 (built)
@@ -52,7 +52,6 @@ export const payrollNav: NavItem[] = [
 /**
  * Payroll pages that are NOT built yet. They show "coming soon" until their step is done.
  * When you build one, remove it from this list and add its real <Route> in App.tsx.
+ * Every Payroll page is built now, so the list is empty.
  */
-export const payrollPages: { path: string; title: string }[] = [
-  { path: 'run', title: 'Payroll Run' },
-];
+export const payrollPages: { path: string; title: string }[] = [];

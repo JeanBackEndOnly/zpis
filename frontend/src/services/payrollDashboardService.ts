@@ -7,4 +7,4 @@ export const payrollDashboardService = {
   show: async (periodId?: number) =>
     (await api.get<ApiResponse<PayrollDashboardData>>('/payroll/dashboard', { params: { period_id: periodId } }))
       .data,
-};
+};  

@@ -99,6 +99,9 @@ import PayrollAllPayslips from './pages/payroll/AllPayslips';
 import PayrollReports from './pages/payroll/PayrollReports';
 import PayrollDashboard from './pages/payroll/PayrollDashboard';
 import PayrollActivityLog from './pages/payroll/ActivityLog';
+import PayrollRun from './pages/payroll/PayrollRun';
+import PayrollApprovals from './pages/admin/PayrollApprovals';
+import PayrollApprovalReview from './pages/admin/PayrollApprovalReview';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -199,6 +202,9 @@ export default function App() {
                   <Route path="payroll-settings" element={<PayrollSettings />} />
                   <Route path="holidays" element={<Holidays />} />
                   <Route path="payroll-tables" element={<PayrollTables />} />
+                  {/* A4: Payroll Approvals (runs waiting for approval, review, approve, reject, release, reopen) */}
+                  <Route path="payroll-approvals" element={<PayrollApprovals />} />
+                  <Route path="payroll-approvals/:periodId" element={<PayrollApprovalReview />} />
                   {/* A7: Payroll Reports, read only (the same screen as Payroll; the page calls /admin/reports) */}
                   <Route path="payroll-reports" element={<PayrollReports />} />
                 </Route>
@@ -342,6 +348,9 @@ export default function App() {
                 <Route path="attendance-summaries" element={<AttendanceSummaries />} />
                 <Route path="adjustments" element={<Adjustments />} />
                 <Route path="deductions" element={<Deductions />} />
+                {/* P6: Payroll Run (readiness check, compute, review, hold, submit for approval) */}
+                <Route path="run" element={<PayrollRun />} />
+                <Route path="run/:periodId" element={<PayrollRun />} />
                 {/* P10: Payroll Reports (register, contributions, deductions, overtime, release list, history) */}
                 <Route path="reports" element={<PayrollReports />} />
                 {/* P11: Payroll Dashboard (current period, totals, items blocking the run, recent runs) */}
@@ -349,7 +358,7 @@ export default function App() {
                 {/* P12: Payroll Activity Log (payroll actions by period, employee, user and action) */}
                 <Route path="activity-log" element={<PayrollActivityLog />} />
 
-                {/* Payslip group + Payroll group: switched on step by step */}
+                {/* Payroll pages not built yet (none left, see payrollPages) */}
                 {payrollPages.map((page) => (
                   <Route key={page.path} path={page.path} element={<ComingSoon title={page.title} />} />
                 ))}
