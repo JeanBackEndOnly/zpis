@@ -12,6 +12,8 @@ use App\Http\Controllers\Payroll\PayrollAdjustmentsController;
 use App\Http\Controllers\Payroll\PayrollDeductionsController;
 use App\Http\Controllers\Payroll\PayrollRunController;
 use App\Http\Controllers\Payroll\PayrollPayslipsController;
+use App\Http\Controllers\Payroll\PayrollReportsController;
+use App\Services\Payroll\PayrollReportService;
 use App\Http\Controllers\Admin\PayrollApprovalsController;
 use Illuminate\Support\Facades\Route;
 
@@ -133,6 +135,14 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->whereNumber('payslip')->name('payslips.reprint');
         Route::post('payslips/{payslip}/reissue', [PayrollPayslipsController::class, 'reissue'])
             ->whereNumber('payslip')->name('payslips.reissue');
+
+        // P10: Payroll Reports (read the saved results of approved / released periods; every export is logged)
+        Route::get('reports/options', [PayrollReportsController::class, 'options'])->name('reports.options');
+        Route::get('reports/{report}', [PayrollReportsController::class, 'show'])
+            ->where('report', implode('|', PayrollReportService::keys()))->name('reports.show');
+        Route::get('reports/{report}/export', [PayrollReportsController::class, 'export'])
+            ->where('report', implode('|', PayrollReportService::keys()))
+            ->middleware('throttle:20,1')->name('reports.export');
     });
 
 /*

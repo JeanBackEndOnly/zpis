@@ -96,6 +96,7 @@ import Deductions from './pages/payroll/Deductions';
 import MyPayslip from './pages/payslip/MyPayslip';
 import AdminAllPayslips from './pages/admin/AllPayslips';
 import PayrollAllPayslips from './pages/payroll/AllPayslips';
+import PayrollReports from './pages/payroll/PayrollReports';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -337,6 +338,8 @@ export default function App() {
                 <Route path="attendance-summaries" element={<AttendanceSummaries />} />
                 <Route path="adjustments" element={<Adjustments />} />
                 <Route path="deductions" element={<Deductions />} />
+                {/* P10: Payroll Reports (register, contributions, deductions, overtime, release list, history) */}
+                <Route path="reports" element={<PayrollReports />} />
 
                 {/* Payslip group + Payroll group: switched on step by step */}
                 {payrollPages.map((page) => (
