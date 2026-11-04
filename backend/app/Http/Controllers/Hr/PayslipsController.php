@@ -12,14 +12,18 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
- * All Payslips for HR (step H2). Released payslips of every employee, never drafts.
+ * All Payslips, shared by three roles (routes in routes/payslips.php):
+ *   HR      step H2  /api/hr/payslips                   released payslips only, a draft answers 403
+ *   Admin   step A6  /api/admin/payslips                released and draft payslips
+ *   Payroll step P9  /api/payroll/payslips              released and draft payslips
  *
- *   GET /api/hr/payslips/options          periods and departments for the filters
- *   GET /api/hr/payslips                  list (?search=&department_id=&period_id=&page=&per_page=)
- *   GET /api/hr/payslips/{payslip}        the contents for the screen (logged: who opened whose payslip)
- *   GET /api/hr/payslips/{payslip}/file   the PDF (inline for opening and printing, ?download=1 to download)
+ *   GET {base}/options          periods and departments for the filters
+ *   GET {base}                  list (?search=&department_id=&period_id=&state=released|draft&page=&per_page=)
+ *   GET {base}/{payslip}        the contents for the screen (logged: who opened whose payslip)
+ *   GET {base}/{payslip}/file   the PDF (inline for opening and printing, ?download=1 to download)
+ *                               (Payroll uses /api/payroll/payslips/{payslip}/file from PayrollPayslipsController)
  *
- * Every action goes through PayslipPolicy, so a draft payslip answers 403 for HR.
+ * Every action goes through PayslipPolicy, so what each role may open is decided in one place.
  */
 class PayslipsController extends Controller
 {
@@ -55,6 +59,7 @@ class PayslipsController extends Controller
                 'search'        => ['nullable', 'string', 'max:100'],
                 'department_id' => ['nullable', 'integer', 'min:1'],
                 'period_id'     => ['nullable', 'integer', 'min:1'],
+                'state'         => ['nullable', 'string', 'in:released,draft'],
                 'page'          => ['nullable', 'integer', 'min:1'],
                 'per_page'      => ['nullable', 'integer', 'min:1', 'max:100'],
             ]);

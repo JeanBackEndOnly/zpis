@@ -94,6 +94,8 @@ import AttendanceSummaries from './pages/payroll/AttendanceSummaries';
 import Adjustments from './pages/payroll/Adjustments';
 import Deductions from './pages/payroll/Deductions';
 import MyPayslip from './pages/payslip/MyPayslip';
+import AdminAllPayslips from './pages/admin/AllPayslips';
+import PayrollAllPayslips from './pages/payroll/AllPayslips';
 
 // HR pages that are built. Every other HR page in hrPages is still "coming soon".
 const hrBuiltPaths = new Set([
@@ -174,6 +176,7 @@ export default function App() {
                   <Route path="employees/:id" element={<EmployeeProfile />} />
                   <Route path="my-201-file" element={<MyPersonnelFile />} />
                   <Route path="my-payslip" element={<MyPayslip />} />
+                  <Route path="all-payslips" element={<AdminAllPayslips />} />
                   <Route path="personnel-201-files" element={<Personnel201Files />} />
                   <Route path="personnel-201-files/:id" element={<EmployeeFiles />} />
                   <Route path="departments" element={<Departments />} />
@@ -321,6 +324,8 @@ export default function App() {
 
                 {/* Payslip group (P8): Payroll's own released payslips, the same page as every role */}
                 <Route path="my-payslip" element={<MyPayslip />} />
+                {/* Payslip group (P9): every employee's payslip, drafts included, batch generate and reprint */}
+                <Route path="all-payslips" element={<PayrollAllPayslips />} />
 
                 {/* Payroll group pages that are built */}
                 <Route path="holidays" element={<PayrollHolidays />} />

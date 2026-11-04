@@ -1,3 +1,5 @@
+import type { ApiResponse, PaginatedResponse } from './api';
+
 // Payslip page (payroll step E1). The same shapes serve every role.
 
 export interface PayslipRow {
@@ -95,7 +97,7 @@ export interface PayslipListParams {
   month?: number;
 }
 
-// All Payslips for HR (payroll step H2). Admin and Payroll reuse these shapes in steps A6 and P9.
+// All Payslips for HR (step H2), Admin (step A6) and Payroll (step P9). One set of shapes for the three screens.
 export type PayslipState = 'released' | 'draft';
 
 export interface AllPayslipRow {
@@ -116,7 +118,8 @@ export interface AllPayslipRow {
 }
 
 export interface AllPayslipOptions {
-  periods: { id: number; period_start: string; period_end: string; status: string }[];
+  // can_generate: only sent as true to Payroll, for a period whose run is computed (draft payslips can be made)
+  periods: { id: number; period_start: string; period_end: string; status: string; can_generate?: boolean }[];
   departments: { id: number; department_name: string }[];
 }
 
@@ -124,10 +127,27 @@ export interface AllPayslipParams {
   search?: string;
   department_id?: number;
   period_id?: number;
+  state?: PayslipState;
   page?: number;
   per_page?: number;
 }
 
 export interface AllPayslipDetail extends PayslipDetail {
   state: PayslipState;
+}
+
+export interface GeneratePayslipsResult {
+  generated: number;
+  skipped: Record<string, string>;
+}
+
+// What a service must offer to the shared All Payslips page.
+// generate and reprint exist only for Payroll (step P9); HR and Admin never get them.
+export interface AllPayslipsApi {
+  options: () => Promise<ApiResponse<AllPayslipOptions>>;
+  list: (params?: AllPayslipParams) => Promise<ApiResponse<PaginatedResponse<AllPayslipRow>>>;
+  show: (id: number) => Promise<ApiResponse<AllPayslipDetail>>;
+  pdf: (id: number, download?: boolean) => Promise<Blob>;
+  generate?: (periodId: number) => Promise<ApiResponse<GeneratePayslipsResult>>;
+  reprint?: (id: number) => Promise<Blob>;
 }

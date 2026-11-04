@@ -26,7 +26,7 @@ export const payrollNav: NavItem[] = [
     icon: Wallet,
     children: [
       { label: 'My Payslip', to: '/payroll/my-payslip' }, // P8 (built)
-      { label: 'All Payslips', to: '/payroll/all-payslips' }, // P9
+      { label: 'All Payslips', to: '/payroll/all-payslips' }, // P9 (built)
     ],
   },
   {
@@ -54,7 +54,6 @@ export const payrollNav: NavItem[] = [
  * When you build one, remove it from this list and add its real <Route> in App.tsx.
  */
 export const payrollPages: { path: string; title: string }[] = [
-  { path: 'all-payslips', title: 'All Payslips' },
   { path: 'dashboard', title: 'Payroll Dashboard' },
   { path: 'run', title: 'Payroll Run' },
   { path: 'reports', title: 'Payroll Reports' },
