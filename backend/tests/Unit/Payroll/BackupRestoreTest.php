@@ -76,13 +76,30 @@ class BackupRestoreTest extends TestCase
     {
         $this->addPayslip(1, 'payslips/1/1-abc.pdf', true);
 
-        $this->assertSame(0, Artisan::call('zpis:backup'));
+        $this->assertSame(0, Artisan::call('zpis:backup'), Artisan::output());
         $this->assertCount(1, $this->backups());
 
         $info = BackupArchive::verify($this->backups()[0], 1);
 
         $this->assertSame('sqlite', $info['database']);
         $this->assertSame(1, $info['payslips']);
+    }
+
+    public function test_the_database_and_the_payslip_inside_the_backup_are_the_real_ones(): void
+    {
+        $this->addPayslip(1, 'payslips/1/1-abc.pdf', true);
+        Artisan::call('zpis:backup');
+
+        $folder = $this->dir . DIRECTORY_SEPARATOR . 'unpacked';
+        BackupArchive::extract($this->backups()[0], $folder);
+
+        $pdo = new PDO('sqlite:' . $folder . DIRECTORY_SEPARATOR . 'database.sqlite');
+
+        $this->assertSame('2', (string) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn());
+        $this->assertSame('payslips/1/1-abc.pdf', $pdo->query('SELECT file_path FROM payslips')->fetchColumn());
+        $this->assertSame('%PDF-1.4 test payslip 1', file_get_contents($folder . DIRECTORY_SEPARATOR . 'payslips' . DIRECTORY_SEPARATOR . '1' . DIRECTORY_SEPARATOR . '1-abc.pdf'));
+
+        unset($pdo);
     }
 
     public function test_the_backup_is_copied_to_the_off_server_disk(): void
@@ -117,8 +134,11 @@ class BackupRestoreTest extends TestCase
         $this->addPayslip(1, 'payslips/1/1-abc.pdf', true);
         Artisan::call('zpis:backup');
 
-        $this->assertSame(0, Artisan::call('zpis:restore-test'));
-        $this->assertStringContainsString('Restore test passed', Artisan::output());
+        $exit   = Artisan::call('zpis:restore-test');
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit, $output);
+        $this->assertStringContainsString('Restore test passed', $output);
         $this->assertSame(2, DB::table('users')->count());
     }
 
@@ -127,8 +147,11 @@ class BackupRestoreTest extends TestCase
         $this->addPayslip(1, 'payslips/1/1-abc.pdf', false);
         Artisan::call('zpis:backup');
 
-        $this->assertSame(1, Artisan::call('zpis:restore-test'));
-        $this->assertStringContainsString('Payslip files', Artisan::output());
+        $exit   = Artisan::call('zpis:restore-test');
+        $output = Artisan::output();
+
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('Payslip files', $output);
     }
 
     public function test_the_restore_test_fails_when_the_encrypted_numbers_cannot_be_read(): void
@@ -136,14 +159,20 @@ class BackupRestoreTest extends TestCase
         DB::table('employee_information')->where('id', 1)->update(['sss_no' => 'not-encrypted-with-this-key']);
         Artisan::call('zpis:backup');
 
-        $this->assertSame(1, Artisan::call('zpis:restore-test'));
-        $this->assertStringContainsString('APP_KEY', Artisan::output());
+        $exit   = Artisan::call('zpis:restore-test');
+        $output = Artisan::output();
+
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('APP_KEY', $output);
     }
 
     public function test_the_restore_test_says_so_when_there_is_no_backup(): void
     {
-        $this->assertSame(1, Artisan::call('zpis:restore-test'));
-        $this->assertStringContainsString('No backup file was found', Artisan::output());
+        $exit   = Artisan::call('zpis:restore-test');
+        $output = Artisan::output();
+
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('No backup file was found', $output);
     }
 
     public function test_the_restore_test_warns_when_there_is_no_off_server_copy(): void
@@ -151,8 +180,11 @@ class BackupRestoreTest extends TestCase
         Artisan::call('zpis:backup');
         Artisan::call('zpis:restore-test');
 
-        $this->assertStringContainsString('Off-server copy', Artisan::output());
-        $this->assertStringContainsString('WARN', Artisan::output());
+        // Artisan::output() empties itself when it is read, so read it once
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('Off-server copy', $output);
+        $this->assertStringContainsString('WARN', $output);
     }
 
     public function test_a_restore_brings_back_the_database_and_the_payslip_files(): void
@@ -165,7 +197,7 @@ class BackupRestoreTest extends TestCase
         unlink($this->dir . DIRECTORY_SEPARATOR . 'private' . DIRECTORY_SEPARATOR . 'payslips' . DIRECTORY_SEPARATOR . '1' . DIRECTORY_SEPARATOR . '1-abc.pdf');
         $this->assertSame(1, DB::table('users')->count());
 
-        $this->assertSame(0, Artisan::call('zpis:restore', ['--force' => true, '--no-safety-backup' => true]));
+        $this->assertSame(0, Artisan::call('zpis:restore', ['--force' => true, '--no-safety-backup' => true]), Artisan::output());
 
         DB::purge('sqlite');
 

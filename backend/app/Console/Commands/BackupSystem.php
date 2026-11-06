@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Notifications\PayrollEvent;
 use App\Services\Backup\BackupArchive;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -114,14 +115,14 @@ class BackupSystem extends Command
 
             $files = $this->option('no-files') ? 0 : $this->addPayslips($archive);
 
-            $archive->compress(Phar::GZ);
-            unset($archive);
+            $compressed = $archive->compress(Phar::GZ);
+            unset($archive, $compressed);
 
             if (! is_file($final)) {
                 throw new RuntimeException('The backup file could not be written.');
             }
 
-            @unlink($tar);
+            $this->removeTar($tar);
             $this->cleanWork($work);
             @chmod($final, 0600);
 
@@ -212,6 +213,20 @@ class BackupSystem extends Command
         }
     }
 
+    /** Deletes the uncompressed .tar. Phar can keep it locked on Windows, so let Phar let go of it first. */
+    private function removeTar(string $tar): void
+    {
+        if (! is_file($tar) || @unlink($tar)) {
+            return;
+        }
+
+        try {
+            Phar::unlinkArchive($tar);
+        } catch (Throwable) {
+            // A leftover .tar is harmless; it is not named like a backup and is never restored
+        }
+    }
+
     private function pruneOffsite(string $diskName, string $folder): int
     {
         $disk     = Storage::disk($diskName);
@@ -249,8 +264,17 @@ class BackupSystem extends Command
 
             $target = $work . DIRECTORY_SEPARATOR . 'database.sqlite';
 
-            if (! copy($source, $target)) {
-                throw new RuntimeException('The SQLite database file could not be copied.');
+            // SQLite's own copy (VACUUM INTO) is safe while the database is in use and also takes what is still
+            // waiting in the journal. A plain file copy is the fallback for very old SQLite versions.
+            try {
+                $pdo = DB::connection($name)->getPdo();
+                $pdo->exec('VACUUM INTO ' . $pdo->quote($target));
+            } catch (Throwable) {
+                @unlink($target);
+
+                if (! copy($source, $target)) {
+                    throw new RuntimeException('The SQLite database file could not be copied.');
+                }
             }
 
             return $target;

@@ -3,7 +3,6 @@
 namespace App\Services\Backup;
 
 use Illuminate\Support\Facades\Storage;
-use PharData;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
@@ -19,12 +18,19 @@ class BackupArchive
     public const DATABASE_FILES = ['database.sql', 'database.sqlite'];
 
     /**
-     * Unpacks a backup into an empty folder (created when missing).
+     * Unpacks a backup into a folder (created when missing).
+     *
+     * The file is read straight from the disk with a small gzip + tar reader. PHP's Phar classes are NOT used
+     * here: Phar keeps archives in a cache for the whole PHP process, so reading a file that was just written
+     * by Phar in the same process (the backup check, the tests) can return stale or empty content, and on
+     * Windows it keeps the file locked. A damaged or cut-short file is reported as an error.
      *
      * @return string the folder
      */
     public static function extract(string $archivePath, string $folder): string
     {
+        clearstatcache();
+
         if (! is_file($archivePath)) {
             throw new RuntimeException("The backup file was not found: {$archivePath}");
         }
@@ -33,12 +39,151 @@ class BackupArchive
             throw new RuntimeException("The folder could not be created: {$folder}");
         }
 
-        // PharData needs the ".tar.gz" name to be read as a compressed tar
-        $archive = new PharData($archivePath);
-        $archive->extractTo($folder, null, true);
-        unset($archive);
+        $gz = gzopen($archivePath, 'rb');
+
+        if ($gz === false) {
+            throw new RuntimeException('The backup file could not be opened.');
+        }
+
+        try {
+            $longName = null;
+
+            while (true) {
+                $header = self::readBytes($gz, 512);
+
+                // End of the archive: nothing left, or an empty block
+                if (strlen($header) < 512 || trim($header, "\0") === '') {
+                    break;
+                }
+
+                $type = $header[156];
+                $size = (int) octdec(trim(substr($header, 124, 12), " \0"));
+
+                if ($type === 'L') {
+                    // GNU long file name: the data is the name of the next entry
+                    $longName = rtrim(self::readBytes($gz, self::padded($size)), "\0");
+
+                    continue;
+                }
+
+                $name = rtrim(substr($header, 0, 100), "\0");
+                $prefix = rtrim(substr($header, 345, 155), "\0");
+
+                if ($longName !== null) {
+                    $name     = $longName;
+                    $longName = null;
+                } elseif ($prefix !== '' && substr($header, 257, 5) === 'ustar') {
+                    $name = $prefix . '/' . $name;
+                }
+
+                if ($type === '0' || $type === "\0") {
+                    self::extractFile($gz, self::safePath($folder, $name), $size);
+                } elseif ($type === '5') {
+                    $dir = self::safePath($folder, $name);
+
+                    if (! is_dir($dir) && ! mkdir($dir, 0700, true) && ! is_dir($dir)) {
+                        throw new RuntimeException("The folder could not be created: {$dir}");
+                    }
+                } else {
+                    // Anything else (extended headers, links): skip its data
+                    self::skip($gz, self::padded($size));
+                }
+            }
+        } finally {
+            gzclose($gz);
+        }
+
+        clearstatcache();
 
         return $folder;
+    }
+
+    /** @param resource $gz */
+    private static function extractFile($gz, string $target, int $size): void
+    {
+        if (! is_dir(dirname($target)) && ! mkdir(dirname($target), 0700, true) && ! is_dir(dirname($target))) {
+            throw new RuntimeException('The folder could not be created: ' . dirname($target));
+        }
+
+        $out = fopen($target, 'wb');
+
+        if ($out === false) {
+            throw new RuntimeException("The file could not be written: {$target}");
+        }
+
+        try {
+            $left = $size;
+
+            while ($left > 0) {
+                $chunk = gzread($gz, min(65536, $left));
+
+                if ($chunk === false || $chunk === '') {
+                    throw new RuntimeException('The backup file is damaged: it ends too early.');
+                }
+
+                fwrite($out, $chunk);
+                $left -= strlen($chunk);
+            }
+        } finally {
+            fclose($out);
+        }
+
+        self::skip($gz, self::padded($size) - $size);
+    }
+
+    /** Size rounded up to whole 512-byte tar blocks. */
+    private static function padded(int $size): int
+    {
+        return (int) (ceil($size / 512) * 512);
+    }
+
+    /**
+     * Reads up to $length bytes (fewer only at the end of the file).
+     *
+     * @param  resource  $gz
+     */
+    private static function readBytes($gz, int $length): string
+    {
+        $data = '';
+
+        while (strlen($data) < $length) {
+            $chunk = gzread($gz, $length - strlen($data));
+
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+
+            $data .= $chunk;
+        }
+
+        return $data;
+    }
+
+    /** @param resource $gz */
+    private static function skip($gz, int $length): void
+    {
+        while ($length > 0) {
+            $chunk = gzread($gz, min(65536, $length));
+
+            if ($chunk === false || $chunk === '') {
+                throw new RuntimeException('The backup file is damaged: it ends too early.');
+            }
+
+            $length -= strlen($chunk);
+        }
+    }
+
+    /** Joins a name from the archive to the folder, refusing anything that would leave the folder. */
+    private static function safePath(string $folder, string $name): string
+    {
+        $name = ltrim(str_replace('\\', '/', $name), './');
+        $name = trim($name, '/');
+
+        if ($name === '' || str_contains($name, '..') || str_contains($name, ':') || str_starts_with($name, '/')) {
+            throw new RuntimeException('The backup has an unsafe file name.');
+        }
+
+        return rtrim($folder, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
     }
 
     /**
@@ -223,7 +368,7 @@ class BackupArchive
         fclose($source);
         fclose($target);
 
-        // PharData needs the ".tar.gz" ending, which the temporary name keeps
+        // The temporary copy keeps the ".tar.gz" ending
         return ['path' => $local, 'temporary' => true];
     }
 
