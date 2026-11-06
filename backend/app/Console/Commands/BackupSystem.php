@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use App\Notifications\PayrollEvent;
+use App\Services\Backup\BackupArchive;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -24,13 +25,20 @@ use Throwable;
  * Backups older than the retention period are deleted; the newest backup is always kept.
  * When a backup fails, every Admin gets an alert in the bell.
  *
- * Step X4 builds on this: the off-server copy, the written restore steps and the restore test.
+ * Step X4 adds to this:
+ *  - the finished file is opened again and checked (database present, payslip count right), so a broken backup is
+ *    found today and not on the day it is needed,
+ *  - the file is copied to the off-server disk (config payroll_reminders.backup.offsite_disk) and the old copies
+ *    there are deleted after their own retention period,
+ *  - a failed check or a failed off-server copy alerts every Admin.
+ * Restore steps: docs/RESTORE.md. Restore test: php artisan zpis:restore-test. Restore: php artisan zpis:restore.
  */
 class BackupSystem extends Command
 {
     protected $signature = 'zpis:backup
                             {--keep= : Days to keep old backups (default: BACKUP_KEEP_DAYS)}
-                            {--no-files : Back up the database only, without the payslip files}';
+                            {--no-files : Back up the database only, without the payslip files}
+                            {--no-prune : Do not delete old backups (used by the safety backup before a restore)}';
 
     protected $description = 'Back up the database and the payslip files into one compressed file and delete old backups';
 
@@ -117,10 +125,18 @@ class BackupSystem extends Command
             $this->cleanWork($work);
             @chmod($final, 0600);
 
-            $removed = $this->prune($dir);
+            // X4: open the finished file again. A backup that cannot be read is worse than no backup.
+            BackupArchive::verify($final, $files);
+
+            $removed = $this->option('no-prune') ? 0 : $this->prune($dir);
 
             $this->info(sprintf('Backup done: %s (%s, %d payslip file(s)). Old backups deleted: %d.', basename($final), $this->size($final), $files, $removed));
             Log::info('Backup done: ' . basename($final));
+
+            // X4: the off-server copy. The local backup stays even when this fails.
+            if (! $this->copyOffsite($final)) {
+                return self::FAILURE;
+            }
 
             return self::SUCCESS;
         } catch (Throwable $e) {
@@ -134,6 +150,87 @@ class BackupSystem extends Command
 
             return self::FAILURE;
         }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Step X4: the off-server copy
+    |--------------------------------------------------------------------------
+    */
+
+    /** @return bool true when no off-server disk is set, or the copy worked */
+    private function copyOffsite(string $file): bool
+    {
+        $diskName = trim((string) config('payroll_reminders.backup.offsite_disk'));
+
+        if ($diskName === '') {
+            $this->warn('No off-server copy: set BACKUP_OFFSITE_DISK in .env so the backups also live outside this server.');
+
+            return true;
+        }
+
+        try {
+            $disk   = Storage::disk($diskName);
+            $folder = (string) config('payroll_reminders.backup.offsite_path', 'zpis-backups');
+            $target = ($folder !== '' ? $folder . '/' : '') . basename($file);
+
+            $stream = fopen($file, 'rb');
+
+            if ($stream === false) {
+                throw new RuntimeException('The backup file could not be opened for copying.');
+            }
+
+            try {
+                $written = $disk->writeStream($target, $stream);
+            } finally {
+                fclose($stream);
+            }
+
+            // Trust the copy only when it is really there with the same size
+            if ($written === false || ! $disk->exists($target) || $disk->size($target) !== (int) filesize($file)) {
+                $disk->delete($target);
+
+                throw new RuntimeException("The copy on the \"{$diskName}\" disk is missing or has the wrong size.");
+            }
+
+            $removed = $this->option('no-prune') ? 0 : $this->pruneOffsite($diskName, $folder);
+
+            $this->info(sprintf('Off-server copy done: %s on the "%s" disk. Old copies deleted: %d.', $target, $diskName, $removed));
+            Log::info("Off-server backup copy done: {$target} ({$diskName})");
+
+            return true;
+        } catch (Throwable $e) {
+            Log::error('Off-server backup copy failed: ' . $e->getMessage(), ['exception' => $e]);
+            $this->error('Off-server copy failed: ' . $e->getMessage());
+            $this->alertAdmins(
+                'backup_offsite_failed',
+                'Off-server backup copy failed',
+                'The backup of ' . now()->format('M j, Y g:i A') . ' was made on the server, but its copy to the off-server disk failed. Check the off-server disk or drive, then run "php artisan zpis:backup" again.'
+            );
+
+            return false;
+        }
+    }
+
+    private function pruneOffsite(string $diskName, string $folder): int
+    {
+        $disk     = Storage::disk($diskName);
+        $keep     = (int) config('payroll_reminders.backup.offsite_keep_days', 30);
+        $modified = [];
+
+        foreach ($disk->files($folder) as $path) {
+            $modified[basename($path)] = (int) $disk->lastModified($path);
+        }
+
+        $removed = 0;
+
+        foreach (self::expired($modified, $keep, time()) as $name) {
+            if ($disk->delete(($folder !== '' ? $folder . '/' : '') . $name)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
     }
 
     /** @return string path of the dump file inside $work */
@@ -255,8 +352,11 @@ class BackupSystem extends Command
     }
 
     /** A failed backup must not go unnoticed. */
-    private function alertAdmins(): void
-    {
+    private function alertAdmins(
+        string $type = 'backup_failed',
+        string $title = 'Backup failed',
+        ?string $message = null
+    ): void {
         try {
             $admins = User::query()->active()->where('user_role', User::ROLE_ADMIN)->get();
 
@@ -265,9 +365,9 @@ class BackupSystem extends Command
             }
 
             Notification::send($admins, new PayrollEvent([
-                'type'       => 'backup_failed',
-                'title'      => 'Backup failed',
-                'message'    => 'The scheduled backup on ' . now()->format('M j, Y g:i A') . ' did not finish. Check the server log and run "php artisan zpis:backup" again.',
+                'type'       => $type,
+                'title'      => $title,
+                'message'    => $message ?? 'The scheduled backup on ' . now()->format('M j, Y g:i A') . ' did not finish. Check the server log and run "php artisan zpis:backup" again.',
                 'severity'   => 'warning',
                 'alert_date' => now()->toDateString(),
                 'for_self'   => false,
@@ -276,4 +376,4 @@ class BackupSystem extends Command
             Log::error('The backup alert could not be sent: ' . $e->getMessage());
         }
     }
-}   
+}

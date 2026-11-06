@@ -47,6 +47,15 @@ return [
             'report' => false,
         ],
 
+        // Step X4: the off-server copy of the backups. Point BACKUP_OFFSITE_ROOT to a folder on ANOTHER drive,
+        // a USB disk or a network share (for example D:\ZPIS-Backups), then set BACKUP_OFFSITE_DISK=backup_offsite.
+        'backup_offsite' => [
+            'driver' => 'local',
+            'root' => env('BACKUP_OFFSITE_ROOT', storage_path('app/backups-offsite')),
+            'throw' => false,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
