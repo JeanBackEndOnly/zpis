@@ -1,4 +1,4 @@
-import { Bell, Check, Clock, LogOut } from 'lucide-react';
+import { AlertTriangle, Bell, Check, CheckCircle2, ClipboardCheck, Clock, FileText, LogOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
@@ -19,13 +19,78 @@ function timeAgo(iso: string): string {
 }
 
 function NotificationIcon({ type }: { type: AppNotification['type'] }) {
-  if (type === 'missed_time_in') return <Clock className="h-4 w-4" />;
-  if (type === 'missed_time_out' || type === 'early_logout') return <LogOut className="h-4 w-4" />;
-  return <Bell className="h-4 w-4" />;
+  switch (type) {
+    case 'missed_time_in':
+      return <Clock className="h-4 w-4" />;
+    case 'missed_time_out':
+    case 'early_logout':
+      return <LogOut className="h-4 w-4" />;
+    case 'payslip_available':
+      return <FileText className="h-4 w-4" />;
+    case 'payroll_submitted':
+      return <ClipboardCheck className="h-4 w-4" />;
+    case 'payroll_approved':
+    case 'payroll_released':
+      return <CheckCircle2 className="h-4 w-4" />;
+    case 'readiness_issues':
+    case 'payroll_rejected':
+      return <AlertTriangle className="h-4 w-4" />;
+    default:
+      return <Bell className="h-4 w-4" />;
+  }
 }
 
-// The bell in the top bar of every role. Shows attendance alerts such as missed time-in,
-// missed time-out and early logout.
+// Home path of each role (every role has its own My Payslip page under it)
+const ROLE_HOME: Record<string, string> = {
+  admin: '/admin',
+  hr: '/hr',
+  head: '/head',
+  employee: '/employee',
+  payroll: '/payroll',
+};
+
+/**
+ * Where a notification takes the person who clicks it. Returns null when the alert is only to be read.
+ *
+ *  - payslip alerts       -> the person's own Payslip page (every role)
+ *  - payroll run alerts   -> Payroll: the Payroll Run of that period; Admin: the approval review of that period
+ *  - attendance alerts    -> Admin and HR: Attendance (the other roles just read the alert)
+ */
+function notificationTarget(item: AppNotification, role: string | undefined): string | null {
+  if (!role) return null;
+
+  const periodId = item.payroll_period_id;
+
+  switch (item.type) {
+    case 'payslip_available':
+      return ROLE_HOME[role] ? `${ROLE_HOME[role]}/my-payslip` : null;
+
+    case 'readiness_issues':
+      if (role !== 'payroll') return null;
+      return periodId ? `/payroll/run/${periodId}` : '/payroll/run';
+
+    case 'payroll_submitted':
+      if (role !== 'admin') return null;
+      return periodId ? `/admin/payroll-approvals/${periodId}` : '/admin/payroll-approvals';
+
+    case 'payroll_approved':
+    case 'payroll_rejected':
+    case 'payroll_released':
+      if (role === 'payroll') return periodId ? `/payroll/run/${periodId}` : '/payroll/run';
+      if (role === 'admin') return periodId ? `/admin/payroll-approvals/${periodId}` : '/admin/payroll-approvals';
+      return null;
+
+    default:
+      // Attendance alerts: Admin and HR can review and correct attendance
+      if (role === 'admin') return '/admin/attendance';
+      if (role === 'hr') return '/hr/attendance';
+      return null;
+  }
+}
+
+// The bell in the top bar of every role. Shows attendance alerts (missed time-in, missed time-out,
+// early logout) and payroll alerts (readiness issues, payroll submitted, approved, rejected, released
+// and payslip available).
 export default function NotificationBell() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -34,9 +99,7 @@ export default function NotificationBell() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const { items, unread, loading, error, load, markRead, markAllRead } = useNotifications((newCount) => {
-    toast.success(
-      newCount === 1 ? 'You have a new attendance alert.' : `You have ${newCount} new attendance alerts.`,
-    );
+    toast.success(newCount === 1 ? 'You have a new notification.' : `You have ${newCount} new notifications.`);
   });
 
   // Close when clicking outside or pressing Escape
@@ -67,13 +130,11 @@ export default function NotificationBell() {
   function handleOpenItem(item: AppNotification) {
     void markRead(item.id);
 
-    // Admin and HR can review and correct attendance; the other roles just read the alert
-    if (user?.user_role === 'admin') {
+    const target = notificationTarget(item, user?.user_role);
+
+    if (target) {
       setOpen(false);
-      navigate('/admin/attendance');
-    } else if (user?.user_role === 'hr') {
-      setOpen(false);
-      navigate('/hr/attendance');
+      navigate(target);
     }
   }
 

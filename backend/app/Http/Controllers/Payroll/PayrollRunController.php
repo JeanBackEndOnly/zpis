@@ -10,6 +10,7 @@ use App\Jobs\ComputePayrollRunJob;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
 use App\Services\Payroll\AttendanceProcessor;
+use App\Services\Payroll\PayrollNotifier;
 use App\Services\Payroll\PayrollRunProgress;
 use App\Services\Payroll\PayrollRunService;
 use DomainException;
@@ -28,12 +29,15 @@ use Illuminate\Support\Facades\Log;
  *   PUT  /payroll/payroll-periods/{payroll_period}/submit           send to Admin for approval
  *   GET  /payroll/details/{payroll_detail}                          per-employee breakdown
  *   PUT  /payroll/details/{payroll_detail}/hold                     hold or release the hold of an employee
+ *
+ * Step X1: the readiness check alerts Payroll when it finds blocking problems, and a submitted run alerts Admin.
  */
 class PayrollRunController extends Controller
 {
     public function __construct(
         private readonly PayrollRunService $run,
         private readonly AttendanceProcessor $attendance,
+        private readonly PayrollNotifier $notifier,
     ) {
     }
 
@@ -81,10 +85,17 @@ class PayrollRunController extends Controller
                 return $this->forbidden();
             }
 
+            $readiness = $this->attendance->readiness($payrollPeriod);
+
+            // X1: Payroll is told (once) when the check finds problems that block the run
+            if ($payrollPeriod->isComputable()) {
+                $this->safely(fn () => $this->notifier->readinessIssues($payrollPeriod, $readiness));
+            }
+
             return response()->json([
                 'status'  => 1,
                 'message' => 'Readiness check done.',
-                'data'    => $this->attendance->readiness($payrollPeriod),
+                'data'    => $readiness,
             ]);
         } catch (\Throwable $e) {
             return $this->serverError($e);
@@ -159,12 +170,20 @@ class PayrollRunController extends Controller
 
             $period = $this->run->submit($request, $payrollPeriod, $request->validated('note'));
 
+            // X1: every Admin who can approve the run is told it is waiting
+            $this->safely(fn () => $this->notifier->submittedForApproval($period, $request->user()));
+
             return response()->json([
                 'status'  => 1,
                 'message' => 'The payroll run was sent to Admin for approval.',
                 'data'    => $this->run->periodInfo($period, $request->user()),
             ]);
         } catch (DomainException $e) {
+            // X1: a submit refused because of open problems also raises the readiness alert
+            if ($payrollPeriod->isComputable()) {
+                $this->safely(fn () => $this->notifier->readinessIssues($payrollPeriod, $this->attendance->readiness($payrollPeriod)));
+            }
+
             return $this->unprocessable($e->getMessage());
         } catch (\Throwable $e) {
             return $this->serverError($e);
@@ -204,6 +223,16 @@ class PayrollRunController extends Controller
             return $this->unprocessable($e->getMessage());
         } catch (\Throwable $e) {
             return $this->serverError($e);
+        }
+    }
+
+    /** A failed notification must never break a payroll action. */
+    private function safely(callable $work): void
+    {
+        try {
+            $work();
+        } catch (\Throwable $e) {
+            Log::error('Payroll notification failed: ' . $e->getMessage(), ['exception' => $e]);
         }
     }
 

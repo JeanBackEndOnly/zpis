@@ -121,6 +121,7 @@ class NotificationController extends Controller
             'employee_name' => $data['employee_name'] ?? null,
             'alert_date'    => $data['alert_date'] ?? null,
             'for_self'      => (bool) ($data['for_self'] ?? false),
+            'payroll_period_id' => isset($data['payroll_period_id']) ? (int) $data['payroll_period_id'] : null,
             'read_at'       => $notification->read_at?->toIso8601String(),
             'created_at'    => $notification->created_at?->toIso8601String(),
         ];
