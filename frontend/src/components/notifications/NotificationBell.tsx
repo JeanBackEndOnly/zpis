@@ -32,8 +32,12 @@ function NotificationIcon({ type }: { type: AppNotification['type'] }) {
     case 'payroll_approved':
     case 'payroll_released':
       return <CheckCircle2 className="h-4 w-4" />;
+    case 'cutoff_reminder':
+      return <Clock className="h-4 w-4" />;
     case 'readiness_issues':
     case 'payroll_rejected':
+    case 'table_expiry':
+    case 'backup_failed':
       return <AlertTriangle className="h-4 w-4" />;
     default:
       return <Bell className="h-4 w-4" />;
@@ -54,7 +58,10 @@ const ROLE_HOME: Record<string, string> = {
  *
  *  - payslip alerts       -> the person's own Payslip page (every role)
  *  - payroll run alerts   -> Payroll: the Payroll Run of that period; Admin: the approval review of that period
+ *  - cut-off reminder     -> Payroll: the Payroll Run of that period; Head: the leave requests waiting for endorsement
+ *  - table reminder       -> Admin: Payroll Tables; Payroll: the view-only tables
  *  - attendance alerts    -> Admin and HR: Attendance (the other roles just read the alert)
+ *  - anything else        -> only to be read
  */
 function notificationTarget(item: AppNotification, role: string | undefined): string | null {
   if (!role) return null;
@@ -80,17 +87,32 @@ function notificationTarget(item: AppNotification, role: string | undefined): st
       if (role === 'admin') return periodId ? `/admin/payroll-approvals/${periodId}` : '/admin/payroll-approvals';
       return null;
 
-    default:
+    case 'cutoff_reminder':
+      if (role === 'payroll') return periodId ? `/payroll/run/${periodId}` : '/payroll/run';
+      if (role === 'head') return '/head/leave-endorsements';
+      return null;
+
+    case 'table_expiry':
+      if (role === 'admin') return '/admin/payroll-tables';
+      if (role === 'payroll') return '/payroll/tables';
+      return null;
+
+    case 'missed_time_in':
+    case 'missed_time_out':
+    case 'early_logout':
       // Attendance alerts: Admin and HR can review and correct attendance
       if (role === 'admin') return '/admin/attendance';
       if (role === 'hr') return '/hr/attendance';
+      return null;
+
+    default:
       return null;
   }
 }
 
 // The bell in the top bar of every role. Shows attendance alerts (missed time-in, missed time-out,
-// early logout) and payroll alerts (readiness issues, payroll submitted, approved, rejected, released
-// and payslip available).
+// early logout) and payroll alerts (readiness issues, payroll submitted, approved, rejected, released,
+// payslip available, cut-off reminder, payroll table reminder and backup failed).
 export default function NotificationBell() {
   const { user } = useAuth();
   const navigate = useNavigate();

@@ -11,7 +11,11 @@ export type NotificationType =
   | 'payroll_approved'
   | 'payroll_rejected'
   | 'payroll_released'
-  | 'payslip_available';
+  | 'payslip_available'
+  // scheduled jobs (step X2)
+  | 'cutoff_reminder'
+  | 'table_expiry'
+  | 'backup_failed';
 
 export interface AppNotification {
   id: string;
