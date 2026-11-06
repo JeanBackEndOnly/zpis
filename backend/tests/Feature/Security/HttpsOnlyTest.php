@@ -32,7 +32,9 @@ class HttpsOnlyTest extends TestCase
     {
         config(['security.force_https' => true]);
 
-        $this->get('/some-page?x=1')
+        // Full URL on purpose: the host and port come from here, not from APP_URL in .env
+        // (a local .env with APP_URL=http://localhost:8000 would otherwise add ":8000" to the redirect)
+        $this->get('http://localhost/some-page?x=1')
             ->assertStatus(301)
             ->assertRedirect('https://localhost/some-page?x=1');
     }
