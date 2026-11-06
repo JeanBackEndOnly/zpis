@@ -306,8 +306,11 @@ export default function App() {
                 {/* View Schedule */}
                 <Route path="my-schedule" element={<EmployeeMySchedule />} />
 
-                {/* Manage 201 Files */}
+                                {/* Manage 201 Files */}
                 <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
+
+                {/* Payslip (E1): the employee's own released payslips */}
+                <Route path="my-payslip" element={<MyPayslip />} />
 
                 {/* Account Settings */}
                 <Route path="account-settings" element={<EmployeeAccountSettings />} />
