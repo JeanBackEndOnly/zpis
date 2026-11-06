@@ -138,7 +138,7 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
         Route::get('details/{payroll_detail}/payslip-preview', [PayrollPayslipsController::class, 'preview'])
             ->whereNumber('payroll_detail')->name('payslips.preview');
         Route::get('payslips/{payslip}/file', [PayrollPayslipsController::class, 'file'])
-            ->whereNumber('payslip')->name('payslips.file');
+            ->whereNumber('payslip')->middleware('throttle:payslip-files')->name('payslips.file');
         Route::post('payslips/{payslip}/reprint', [PayrollPayslipsController::class, 'reprint'])
             ->whereNumber('payslip')->name('payslips.reprint');
         Route::post('payslips/{payslip}/reissue', [PayrollPayslipsController::class, 'reissue'])
@@ -150,7 +150,7 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
             ->where('report', implode('|', PayrollReportService::keys()))->name('reports.show');
         Route::get('reports/{report}/export', [PayrollReportsController::class, 'export'])
             ->where('report', implode('|', PayrollReportService::keys()))
-            ->middleware('throttle:20,1')->name('reports.export');
+                ->middleware('throttle:payroll-exports')->name('reports.export');
     });
 
 /*
@@ -217,7 +217,7 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
             ->where('report', implode('|', PayrollReportService::keys()))->name('reports.show');
         Route::get('reports/{report}/export', [PayrollReportsController::class, 'export'])
             ->where('report', implode('|', PayrollReportService::keys()))
-            ->middleware('throttle:20,1')->name('reports.export');
+                ->middleware('throttle:payroll-exports')->name('reports.export');
         // The employee search of the "Payroll History" report (list only; Admin cannot change a pay profile)
         Route::get('pay-profiles', [PayProfilesController::class, 'index'])->name('pay-profiles.index');
 

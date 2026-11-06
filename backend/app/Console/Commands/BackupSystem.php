@@ -276,4 +276,4 @@ class BackupSystem extends Command
             Log::error('The backup alert could not be sent: ' . $e->getMessage());
         }
     }
-}
+}   

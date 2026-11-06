@@ -3,6 +3,7 @@
 namespace App\Support\Payroll;
 
 use App\Support\AuditTrail;
+use App\Support\SensitiveData;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -100,13 +101,6 @@ final class PayrollAudit
         self::ATTENDANCE_PROCESSED,
     ];
 
-    // A key that contains one of these is never written to the log
-    private const SENSITIVE_KEYS = [
-        'password', 'token', 'secret',
-        'account_number', 'bank_account',
-        'sss_number', 'philhealth_number', 'pagibig_number', 'tin_number',
-    ];
-
     private function __construct()
     {
     }
@@ -165,8 +159,8 @@ final class PayrollAudit
         $masked = [];
 
         foreach ($values as $key => $value) {
-            if (is_string($key) && self::isSensitive($key)) {
-                $masked[$key] = '[hidden]';
+            if (is_string($key) && SensitiveData::isSensitive($key)) {
+                $masked[$key] = SensitiveData::HIDDEN;
             } elseif (is_array($value)) {
                 $masked[$key] = self::mask($value);
             } elseif (is_string($value)) {
@@ -179,16 +173,4 @@ final class PayrollAudit
         return $masked;
     }
 
-    private static function isSensitive(string $key): bool
-    {
-        $key = strtolower($key);
-
-        foreach (self::SENSITIVE_KEYS as $needle) {
-            if (str_contains($key, $needle)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

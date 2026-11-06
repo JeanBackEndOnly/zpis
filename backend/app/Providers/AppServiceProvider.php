@@ -10,6 +10,7 @@ use App\Models\UnitSection;
 use App\Models\User;
 use App\Observers\AuditObserver;
 use App\Observers\EmployeeInformationObserver;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // X3: HTTPS only. Every link the system generates (signed file links, pagination, redirects) uses https://
+        if (config('security.force_https')) {
+            URL::forceScheme('https');
+        }
+
         // Audit log: account, system management and announcement changes
         User::observe(AuditObserver::class);
         Department::observe(AuditObserver::class);

@@ -72,18 +72,67 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         // Payroll routes: 120 requests per minute per user (F1).
-        // Exports get a tighter limit of their own later (step X3).
         RateLimiter::for('payroll', function (Request $request) {
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
+
+        // X3: report exports (PDF, Excel, CSV) are limited much tighter than normal requests, per minute AND per hour,
+        // because a contribution report carries government ID numbers. Values: config/security.php
+        RateLimiter::for('payroll-exports', function (Request $request) {
+            $who = 'export|' . ($request->user()?->id ?: $request->ip());
+
+            return [
+                Limit::perMinute((int) config('security.limits.exports_per_minute', 6))->by($who),
+                Limit::perHour((int) config('security.limits.exports_per_hour', 40))->by($who),
+            ];
+        });
+
+        // X3: opening or downloading payslip files. Fast enough for a person, too slow for a script that harvests payslips.
+        RateLimiter::for('payslip-files', function (Request $request) {
+            $who = 'payslip-file|' . ($request->user()?->id ?: $request->ip());
+
+            return [
+                Limit::perMinute((int) config('security.limits.payslip_files_per_minute', 30))->by($who),
+                Limit::perHour((int) config('security.limits.payslip_files_per_hour', 300))->by($who),
+            ];
+        });
     })
     ->withMiddleware(function (Middleware $middleware): void {
+        // X3: behind a reverse proxy or load balancer, trust it so the app knows the visitor used HTTPS.
+        // TRUSTED_PROXIES=* (any proxy) or a comma separated list of proxy IP addresses. Empty = no proxy.
+        $proxies = trim((string) env('TRUSTED_PROXIES', ''));
+
+        if ($proxies !== '') {
+            $middleware->trustProxies(
+                at: $proxies === '*' ? '*' : array_values(array_filter(array_map('trim', explode(',', $proxies))))
+            );
+        }
+
+        // X3: HTTPS only (when switched on in config/security.php) and browser protection headers, on every request.
+        // EnforceHttps goes first so a plain http:// request is refused before anything else runs.
+        $middleware->prepend(\App\Http\Middleware\EnforceHttps::class);
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
+        // X3: the role walls run BEFORE a route's {id} is looked up. Without this, a person of the wrong role who
+        // asks for /payroll/pay-profiles/42 gets 404 for an id that does not exist and 403 for one that does,
+        // which tells them which records exist. Now every wrong role simply gets 403.
+        foreach ([
+            \App\Http\Middleware\AdminMiddleware::class,
+            \App\Http\Middleware\HrMiddleware::class,
+            \App\Http\Middleware\HeadMiddleware::class,
+            \App\Http\Middleware\EmployeeMiddleware::class,
+            \App\Http\Middleware\PayrollMiddleware::class,
+        ] as $roleWall) {
+            $middleware->prependToPriorityList(before: \Illuminate\Routing\Middleware\SubstituteBindings::class, prepend: $roleWall);
+        }
+
         $middleware->alias([
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
             'hr' => \App\Http\Middleware\HrMiddleware::class,
             'head' => \App\Http\Middleware\HeadMiddleware::class,
             'employee' => \App\Http\Middleware\EmployeeMiddleware::class,
             'payroll' => \App\Http\Middleware\PayrollMiddleware::class, // F1: the payroll role check, now registered
+            'https' => \App\Http\Middleware\EnforceHttps::class, // X3
             'kiosk' => \App\Http\Middleware\KioskKey::class,
         ]);
     })

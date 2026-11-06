@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\SensitiveData;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -39,6 +40,31 @@ class EmployeeInformation extends Model
         'emergency_contact_relationship',
         'emergency_contact_number',
     ];
+
+    /**
+     * Step X3: the government ID numbers are encrypted in the database and never leave in a JSON response by
+     * accident. A controller that really needs one (the signed-in person's OWN employment screen, or a payroll
+     * report that must print it) reads the attribute by name; every other screen shows maskedGovernmentId().
+     */
+    protected $hidden = ['sss_no', 'philhealth_no', 'pagibig_no', 'tin_no'];
+
+    protected function casts(): array
+    {
+        return [
+            'sss_no'        => 'encrypted',
+            'philhealth_no' => 'encrypted',
+            'pagibig_no'    => 'encrypted',
+            'tin_no'        => 'encrypted',
+        ];
+    }
+
+    /** "33-1234567-8" -> "••••••••67-8". Only the last four characters are shown. */
+    public function maskedGovernmentId(string $column): ?string
+    {
+        return in_array($column, SensitiveData::GOVERNMENT_ID_COLUMNS, true)
+            ? SensitiveData::mask($this->getAttribute($column))
+            : null;
+    }
 
     public function user(): BelongsTo
     {

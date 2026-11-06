@@ -31,8 +31,9 @@ class AuditTrail
             'module'         => $module,
             'auditable_type' => $auditable::class,
             'auditable_id'   => $auditable->getKey(),
-            'old_values'     => $old ?: null,
-            'new_values'     => $new ?: null,
+            // X3: bank account and government ID numbers never reach the log, whatever the module
+            'old_values'     => SensitiveData::redact($old) ?: null,
+            'new_values'     => SensitiveData::redact($new) ?: null,
             'reason'         => $reason,
             'is_override'    => $override,
             'ip_address'     => $request->ip(),

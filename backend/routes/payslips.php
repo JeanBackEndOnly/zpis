@@ -17,7 +17,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])
     ->group(function () {
         Route::get('/', [MyPayslipsController::class, 'index'])->name('index');
         Route::get('{payslip}', [MyPayslipsController::class, 'show'])->whereNumber('payslip')->name('show');
-        Route::get('{payslip}/file', [MyPayslipsController::class, 'file'])->whereNumber('payslip')->name('file');
+        Route::get('{payslip}/file', [MyPayslipsController::class, 'file'])->whereNumber('payslip')->middleware('throttle:payslip-files')->name('file');
     });
 
 /*
@@ -34,7 +34,7 @@ Route::middleware(['auth:sanctum', 'hr', 'throttle:hr'])
         Route::get('options', [AllPayslipsController::class, 'options'])->name('options');
         Route::get('/', [AllPayslipsController::class, 'index'])->name('index');
         Route::get('{payslip}', [AllPayslipsController::class, 'show'])->whereNumber('payslip')->name('show');
-        Route::get('{payslip}/file', [AllPayslipsController::class, 'file'])->whereNumber('payslip')->name('file');
+        Route::get('{payslip}/file', [AllPayslipsController::class, 'file'])->whereNumber('payslip')->middleware('throttle:payslip-files')->name('file');
     });
 
 /*
@@ -51,7 +51,7 @@ Route::middleware(['auth:sanctum', 'admin', 'throttle:admin'])
         Route::get('options', [AllPayslipsController::class, 'options'])->name('options');
         Route::get('/', [AllPayslipsController::class, 'index'])->name('index');
         Route::get('{payslip}', [AllPayslipsController::class, 'show'])->whereNumber('payslip')->name('show');
-        Route::get('{payslip}/file', [AllPayslipsController::class, 'file'])->whereNumber('payslip')->name('file');
+        Route::get('{payslip}/file', [AllPayslipsController::class, 'file'])->whereNumber('payslip')->middleware('throttle:payslip-files')->name('file');
     });
 
 /*

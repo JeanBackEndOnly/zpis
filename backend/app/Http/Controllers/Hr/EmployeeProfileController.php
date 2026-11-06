@@ -13,6 +13,7 @@ use App\Models\LeaveCredit;
 use App\Models\Position;
 use App\Models\UnitSection;
 use App\Models\User;
+use App\Support\SensitiveData;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -499,8 +500,9 @@ class EmployeeProfileController extends Controller
             'module' => self::AUDIT_MODULE,
             'auditable_type' => $auditable::class,
             'auditable_id' => $auditable->getKey(),
-            'old_values' => $old ?: null,
-            'new_values' => $new,
+            // X3: government ID numbers show as "[hidden]" in the log (the change itself is still recorded)
+            'old_values' => SensitiveData::redact($old) ?: null,
+            'new_values' => SensitiveData::redact($new),
             'is_override' => $actor->isAdmin(),
             'ip_address' => $request->ip(),
         ]);
@@ -560,7 +562,9 @@ class EmployeeProfileController extends Controller
 
         return [
             'user' => $user,
-            'employment' => $employee, // null until employment details are saved
+            // null until employment details are saved. Admin and HR edit the government ID numbers here, so
+            // they are made visible on purpose (the model hides them everywhere else).
+            'employment' => $employee?->makeVisible(SensitiveData::GOVERNMENT_ID_COLUMNS),
             'leave_credits' => $leaveCredits,
             'head_of' => $this->headAssignments($employee),
         ];

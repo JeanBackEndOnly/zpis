@@ -99,4 +99,4 @@ class PayrollReminderServiceTest extends TestCase
             $text
         );
     }
-}
+}   

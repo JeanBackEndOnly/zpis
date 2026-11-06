@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\SensitiveData;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -109,18 +110,8 @@ class EmployeePayProfile extends Model
         return self::mask($this->account_number);
     }
 
-    public static function mask(?string $value): ?string
+        public static function mask(?string $value): ?string
     {
-        $value = trim((string) $value);
-
-        if ($value === '') {
-            return null;
-        }
-
-        $length = mb_strlen($value);
-
-        return $length <= 4
-            ? str_repeat('•', $length)
-            : str_repeat('•', $length - 4) . mb_substr($value, -4);
+        return SensitiveData::mask($value);
     }
 }

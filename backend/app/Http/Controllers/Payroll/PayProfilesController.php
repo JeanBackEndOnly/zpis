@@ -240,11 +240,11 @@ class PayProfilesController extends Controller
             'department'        => $employee->department?->department_name,
             'unit_section'      => $employee->unit_section?->unit_section_name,
             'position'          => $employee->position?->position_title,
-            // Government IDs: only the last four characters are shown (full protection comes in step X3)
-            'sss_no'            => EmployeePayProfile::mask($employee->sss_no),
-            'philhealth_no'     => EmployeePayProfile::mask($employee->philhealth_no),
-            'pagibig_no'        => EmployeePayProfile::mask($employee->pagibig_no),
-            'tin_no'            => EmployeePayProfile::mask($employee->tin_no),
+            // Government IDs: stored encrypted (X3) and only the last four characters are ever sent
+            'sss_no'            => $employee->maskedGovernmentId('sss_no'),
+            'philhealth_no'     => $employee->maskedGovernmentId('philhealth_no'),
+            'pagibig_no'        => $employee->maskedGovernmentId('pagibig_no'),
+            'tin_no'            => $employee->maskedGovernmentId('tin_no'),
         ];
     }
 
