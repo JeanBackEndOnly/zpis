@@ -176,11 +176,11 @@ function NewRequestModal({
 /* ------------------------------------------------------------------ */
 
 interface Props {
-  service?: ScheduleRequestService; // head API (default) or admin API
-  audience?: 'head' | 'admin';
+  service?: ScheduleRequestService; // head API (default), admin API or payroll API
+  audience?: 'head' | 'admin' | 'payroll';
 }
 
-// Head / Admin > Scheduling > Schedule Requests.
+// Head / Admin / Payroll > Scheduling > Schedule Requests.
 // Whoever heads a department or unit section never assigns schedules directly:
 // they file a request and HR approves or rejects it.
 export default function ScheduleRequests({ service = scheduleRequestService, audience = 'head' }: Props) {

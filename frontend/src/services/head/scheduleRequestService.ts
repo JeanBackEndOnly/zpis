@@ -8,9 +8,10 @@ import type {
   ScheduleRequestOptions,
 } from '../../types/head/schedule';
 
-// prefix: "head" -> /head/schedule-requests, "admin" -> /admin/schedule-requests
-// (an admin who heads a department / unit section files requests the same way a Head does)
-export function createScheduleRequestService(prefix: 'head' | 'admin') {
+// prefix: "head" -> /head/schedule-requests, "admin" -> /admin/schedule-requests,
+// "payroll" -> /payroll/schedule-requests
+// (an admin or payroll user who heads a department / unit section files requests the same way a Head does)
+export function createScheduleRequestService(prefix: 'head' | 'admin' | 'payroll') {
   const url = `/${prefix}/schedule-requests`;
 
   return {

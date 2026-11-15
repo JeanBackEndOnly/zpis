@@ -81,6 +81,7 @@ import EmployeeMyOvertime from './pages/employee/MyOvertime';
 import EmployeeMyPersonnelFile from './pages/employee/MyPersonnelFile';
 import EmployeeMySchedule from './pages/employee/MySchedule';
 import PayrollHome from './pages/payroll/Dashboard';
+import PayrollScheduleRequests from './pages/payroll/ScheduleRequests';
 import PayrollSettings from './pages/admin/PayrollSettings';
 import Holidays from './pages/admin/Holidays';
 import PayrollHolidays from './pages/payroll/Holidays';
@@ -335,6 +336,9 @@ export default function App() {
                 <Route path="my-schedule" element={<EmployeeMySchedule />} />
                 <Route path="my-201-file" element={<EmployeeMyPersonnelFile />} />
                 <Route path="account-settings" element={<EmployeeAccountSettings />} />
+
+                {/* Scheduling: a Payroll user who heads a department / unit section files schedule requests for HR */}
+                <Route path="schedule-requests" element={<PayrollScheduleRequests />} />
 
                 {/* Payslip group (P8): Payroll's own released payslips, the same page as every role */}
                 <Route path="my-payslip" element={<MyPayslip />} />

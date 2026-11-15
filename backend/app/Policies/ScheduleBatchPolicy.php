@@ -27,8 +27,8 @@ class ScheduleBatchPolicy
      * Approve or reject a submitted schedule request.
      *
      * - Nobody reviews their own request (separation of duties).
-     * - HR reviews requests from heads and from admins who head a department / unit
-     *   (anyone who is not HR).
+     * - HR reviews requests from heads and from admins / payroll staff who head a department /
+     *   unit (anyone who is not HR).
      * - Admin only steps in as the override for HR's OWN schedule.
      */
     public function review(User $user, ScheduleBatch $scheduleBatch): bool
@@ -54,11 +54,11 @@ class ScheduleBatchPolicy
         return false;
     }
 
-    // Heads, and admins who are assigned as head of a department / unit section, create schedule
-    // requests for HR to approve (the department / unit scope is checked in the controller)
+    // Heads, and admins / payroll staff who are assigned as head of a department / unit section,
+    // create schedule requests for HR to approve (the department / unit scope is checked in the controller)
     public function create(User $user): bool
     {
-        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN);
+        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN, User::ROLE_PAYROLL);
     }
 
     // The creator edits and resubmits their own request while it is a Draft or was Rejected
@@ -77,6 +77,6 @@ class ScheduleBatchPolicy
 
     private function ownedByCreator(User $user, ScheduleBatch $scheduleBatch): bool
     {
-        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN) && $scheduleBatch->created_by === $user->id;
+        return $user->hasRole(User::ROLE_HEAD, User::ROLE_ADMIN, User::ROLE_PAYROLL) && $scheduleBatch->created_by === $user->id;
     }
 }

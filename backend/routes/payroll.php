@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\PayrollSettingsController;
+use App\Http\Controllers\Head\ScheduleRequestController as ScheduleRequestControllerHead;
 use App\Http\Controllers\Payroll\AccessController;
 use App\Http\Controllers\Payroll\HolidaysController;
 use App\Http\Controllers\Payroll\PayProfilesController;
@@ -39,6 +40,27 @@ Route::middleware(['auth:sanctum', 'payroll', 'throttle:payroll'])
     ->group(function () {
         // F1: proves the signed-in user has payroll access (used by the frontend and tests)
         Route::get('access', AccessController::class)->name('access');
+
+        // Scheduling > My Schedule Requests: a Payroll user who is assigned as head of a department /
+        // unit section files schedule requests for HR to approve, the same way a Head does.
+        // The controller is the Head's one: it checks the head assignment (ScheduleScope) and
+        // ScheduleBatchPolicy lets a Payroll user create and edit only their OWN requests.
+        Route::get('schedule-requests/options', [ScheduleRequestControllerHead::class, 'options'])
+            ->name('schedule-requests.options');
+        Route::get('schedule-requests', [ScheduleRequestControllerHead::class, 'index'])
+            ->name('schedule-requests.index');
+        Route::post('schedule-requests', [ScheduleRequestControllerHead::class, 'store'])
+            ->name('schedule-requests.store');
+        Route::get('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'show'])
+            ->whereNumber('schedule_batch')->name('schedule-requests.show');
+        Route::put('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'update'])
+            ->whereNumber('schedule_batch')->name('schedule-requests.update');
+        Route::put('schedule-requests/{schedule_batch}/entries', [ScheduleRequestControllerHead::class, 'saveEntries'])
+            ->whereNumber('schedule_batch')->name('schedule-requests.entries');
+        Route::put('schedule-requests/{schedule_batch}/submit', [ScheduleRequestControllerHead::class, 'submit'])
+            ->whereNumber('schedule_batch')->name('schedule-requests.submit');
+        Route::delete('schedule-requests/{schedule_batch}', [ScheduleRequestControllerHead::class, 'destroy'])
+            ->whereNumber('schedule_batch')->name('schedule-requests.destroy');
 
         // P11: Payroll Dashboard (current period, headcount, totals, items blocking the run, recent runs)
         Route::get('dashboard', [PayrollDashboardController::class, 'show'])->name('dashboard');

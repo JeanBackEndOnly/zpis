@@ -19,7 +19,14 @@ export const payrollNav: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/payroll', end: true },
   { label: 'Leave Management', icon: CalendarDays, to: '/payroll/my-leave' },
   { label: 'My Overtime', icon: Clock, to: '/payroll/my-overtime' },
-  { label: 'My Schedule', icon: CalendarClock, to: '/payroll/my-schedule' },
+  {
+    label: 'Scheduling',
+    icon: CalendarClock,
+    children: [
+      { label: 'My Schedule Requests', to: '/payroll/schedule-requests' }, // only works if you head a department / unit section
+      { label: 'My Schedule', to: '/payroll/my-schedule' },
+    ],
+  },
   { label: 'My 201 File', icon: FolderOpen, to: '/payroll/my-201-file' },
   {
     label: 'Payslip',
