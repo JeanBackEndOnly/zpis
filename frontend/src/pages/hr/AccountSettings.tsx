@@ -11,9 +11,9 @@ import { useToast } from '../../hooks/useToast';
 import { getErrorMessage } from '../../lib/getErrorMessage';
 import { accountService } from '../../services/accountService';
 import {
-  adminAccountEmploymentService,
-  type AdminOwnEmployment,
-} from '../../services/admin/accountEmploymentService';
+  accountEmploymentService,
+  type OwnEmployment,
+} from '../../services/hr/accountEmploymentService';
 import type { AccountProfile } from '../../types/account';
 
 type TabId = 'profile' | 'employment' | 'leave-credits' | 'password';
@@ -184,11 +184,11 @@ const dateLabel = (value: string | null) =>
   value ? new Date(value).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' }) : null;
 
 function EmploymentSection() {
-  const [employment, setEmployment] = useState<AdminOwnEmployment | null>(null);
+  const [employment, setEmployment] = useState<OwnEmployment | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    adminAccountEmploymentService
+    accountEmploymentService
       .get()
       .then((res) => setEmployment(res.data))
       .catch((err) => setError(getErrorMessage(err)));
@@ -204,8 +204,8 @@ function EmploymentForm({
   employment,
   onSaved,
 }: {
-  employment: AdminOwnEmployment;
-  onSaved: (e: AdminOwnEmployment) => void;
+  employment: OwnEmployment;
+  onSaved: (e: OwnEmployment) => void;
 }) {
   const toast = useToast();
 
@@ -224,7 +224,7 @@ function EmploymentForm({
       zip_code: employment.zip_code ?? '',
     },
     async (values) => {
-      const res = await adminAccountEmploymentService.update(values);
+      const res = await accountEmploymentService.update(values);
       onSaved(res.data);
       toast.success(res.message);
     },
