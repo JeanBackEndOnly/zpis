@@ -5,13 +5,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * A face is turned into 128 numbers ("descriptor"); only those numbers are
  * sent to the server, never the camera picture.
  *
- * Models are downloaded the first time from a CDN. To host them yourself,
- * copy the model folder of @vladmandic/face-api to /public/models and set
- * VITE_FACE_MODELS_URL=/models in frontend/.env.
+ * Speed notes (kiosk):
+ * - The models are served from this app (/public/models), not from the internet, so the
+ *   6.8 MB download is local and the browser keeps it in its cache.
+ *   To use a CDN again, set VITE_FACE_MODELS_URL in frontend/.env.
+ * - The models are loaded and "warmed up" as soon as the kiosk page opens (preloadFaceApi),
+ *   so the first scan does not pay the one-time GPU start-up cost.
+ * - The camera is opened at the same time as the models are loading, and on the kiosk it is
+ *   kept open between scans instead of being restarted for every person.
  */
 
-const MODELS_URL: string =
-  import.meta.env.VITE_FACE_MODELS_URL ?? 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+const MODELS_URL: string = import.meta.env.VITE_FACE_MODELS_URL ?? '/models';
 
 type FaceApi = typeof import('@vladmandic/face-api');
 
@@ -28,11 +32,26 @@ function loadFaceApi(): Promise<FaceApi> {
   if (!facePromise) {
     facePromise = (async () => {
       const faceapi = await import('@vladmandic/face-api');
+      // Prefer the graphics card (WebGL); if it is not available the library falls back by itself
+      // (the library's type definitions only list part of tfjs, so describe the three calls we use)
+      const tf = faceapi.tf as unknown as {
+        setBackend(name: string): Promise<boolean>;
+        ready(): Promise<void>;
+        enableProdMode(): void;
+      };
+      try {
+        await tf.setBackend('webgl');
+      } catch {
+        /* keep the default backend */
+      }
+      await tf.ready();
+      tf.enableProdMode();
       await Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(MODELS_URL),
         faceapi.nets.faceLandmark68Net.loadFromUri(MODELS_URL),
         faceapi.nets.faceRecognitionNet.loadFromUri(MODELS_URL),
       ]);
+      await warmUp(faceapi);
       return faceapi;
     })().catch((err) => {
       facePromise = null; // allow a retry
@@ -40,6 +59,70 @@ function loadFaceApi(): Promise<FaceApi> {
     });
   }
   return facePromise;
+}
+
+/**
+ * The first run of each model compiles its GPU programs, which takes a second or two.
+ * Doing one throw-away run on a blank picture here moves that wait to page load.
+ */
+async function warmUp(faceapi: FaceApi): Promise<void> {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 320;
+    canvas.getContext('2d')?.fillRect(0, 0, 320, 320);
+    await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 })).withFaceLandmarks();
+    await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 })).withFaceLandmarks();
+    const aligned = document.createElement('canvas');
+    aligned.width = 150;
+    aligned.height = 150;
+    await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(aligned);
+  } catch {
+    /* warm-up is only an optimisation */
+  }
+}
+
+/** Start loading the face models now (call when the kiosk page opens). Errors show up later on start(). */
+export function preloadFaceApi(): void {
+  void loadFaceApi().catch(() => undefined);
+}
+
+/* ---------------------------------------------------------------- Shared camera (kiosk) */
+
+// How long the kiosk keeps the camera open after the face scanner is closed
+const CAMERA_IDLE_MS = 60000;
+
+let sharedStream: MediaStream | null = null;
+let releaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelCameraRelease() {
+  if (releaseTimer) clearTimeout(releaseTimer);
+  releaseTimer = null;
+}
+
+/** Turn the shared kiosk camera off now. */
+export function releaseSharedCamera() {
+  cancelCameraRelease();
+  sharedStream?.getTracks().forEach((track) => track.stop());
+  sharedStream = null;
+}
+
+function releaseSharedCameraSoon() {
+  cancelCameraRelease();
+  releaseTimer = setTimeout(releaseSharedCamera, CAMERA_IDLE_MS);
+}
+
+async function openCamera(keepAlive: boolean): Promise<MediaStream> {
+  if (keepAlive) {
+    cancelCameraRelease();
+    if (sharedStream?.getVideoTracks().some((track) => track.readyState === 'live')) return sharedStream;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+    audio: false,
+  });
+  if (keepAlive) sharedStream = stream;
+  return stream;
 }
 
 /**
@@ -79,32 +162,50 @@ function cameraErrorMessage(err: unknown): string {
   return 'The camera or the face models could not be started. Check your internet connection and try again.';
 }
 
-export function useFaceRecognition() {
+/**
+ * @param keepCameraAlive kiosk use: leave the camera open between scans (it is closed after a minute
+ *   of not being used, or by releaseSharedCamera) so the next person does not wait for it to restart.
+ */
+export function useFaceRecognition({ keepCameraAlive = false }: { keepCameraAlive?: boolean } = {}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [status, setStatus] = useState<FaceStatus>('idle');
   const [error, setError] = useState('');
 
   const stop = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    if (keepCameraAlive) releaseSharedCamera();
+    else streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setStatus('idle');
-  }, []);
+  }, [keepCameraAlive]);
 
   const start = useCallback(async () => {
     setError('');
     setStatus('loading');
+    // Open the camera while the models load, instead of one after the other
+    const cameraPromise = openCamera(keepCameraAlive);
+    cameraPromise.catch(() => undefined); // errors are handled below; avoids an "unhandled" warning
     try {
-      await loadFaceApi();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-        audio: false,
-      });
+      try {
+        await loadFaceApi();
+      } catch (err) {
+        // The camera may have opened anyway: do not leave it on
+        void cameraPromise.then(
+          (opened) => {
+            if (!keepCameraAlive) opened.getTracks().forEach((track) => track.stop());
+          },
+          () => undefined,
+        );
+        throw err;
+      }
+      const stream = await cameraPromise;
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) {
-        stream.getTracks().forEach((track) => track.stop());
+        if (keepCameraAlive) releaseSharedCameraSoon();
+        else stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
         setStatus('idle');
         return;
       }
@@ -112,12 +213,13 @@ export function useFaceRecognition() {
       await video.play();
       setStatus('ready');
     } catch (err) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (keepCameraAlive) releaseSharedCamera();
+      else streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
       setError(cameraErrorMessage(err));
       setStatus('error');
     }
-  }, []);
+  }, [keepCameraAlive]);
 
   /** Look at the camera now and return the face as 128 numbers, or null if no face was found. */
   const captureDescriptor = useCallback(async (): Promise<number[] | null> => {
@@ -203,13 +305,14 @@ export function useFaceRecognition() {
     [captureDescriptor],
   );
 
-  // Turn the camera off when leaving the page
+  // Turn the camera off when leaving the page (the kiosk keeps it for a minute for the next scan)
   useEffect(() => {
     return () => {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (keepCameraAlive) releaseSharedCameraSoon();
+      else streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     };
-  }, []);
+  }, [keepCameraAlive]);
 
   return { videoRef, status, error, start, stop, captureDescriptor, captureLiveDescriptor };
 }

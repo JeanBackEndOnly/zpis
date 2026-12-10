@@ -27,14 +27,17 @@ export default function FaceScanner({
   autoStart = false,
   onCapture,
 }: Props) {
-  const { videoRef, status, error, start, stop, captureDescriptor, captureLiveDescriptor } = useFaceRecognition();
+  const autoScan = onCapture !== undefined;
+  // Kiosk: keep the camera open between scans so the next person does not wait for it to restart
+  const { videoRef, status, error, start, stop, captureDescriptor, captureLiveDescriptor } = useFaceRecognition({
+    keepCameraAlive: autoScan,
+  });
   const [descriptors, setDescriptors] = useState<number[][]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const autoStarted = useRef(false);
   const onCaptureRef = useRef(onCapture);
   const captureSent = useRef(false);
-  const autoScan = onCapture !== undefined;
 
   useEffect(() => {
     onCaptureRef.current = onCapture;
@@ -67,10 +70,10 @@ export default function FaceScanner({
       } catch {
         // could not read this frame, try the next one
       }
-      timer = setTimeout(() => void look(), 50);
+      timer = setTimeout(() => void look(), 0);
     };
 
-    timer = setTimeout(() => void look(), 200);
+    timer = setTimeout(() => void look(), 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);

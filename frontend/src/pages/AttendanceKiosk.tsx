@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import Button from '../components/Button/Button';
 import FaceScanner from '../components/biometrics/FaceScanner';
 import FingerprintScanner from '../components/biometrics/FingerprintScanner';
+import { preloadFaceApi, releaseSharedCamera } from '../features/face/useFaceRecognition';
 import { resetFingerprintReader } from '../features/fingerprint/useFingerprintReader';
 import { getErrorMessage } from '../lib/getErrorMessage';
 import { attendanceService, isKioskKeyRequired, kioskKey } from '../services/attendanceService';
@@ -197,10 +198,16 @@ export default function AttendanceKiosk() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  // Do not leave a pending retry behind when the page is closed
+  // Load and warm up the face models as soon as the kiosk opens, so the first face scan is fast
+  useEffect(() => {
+    preloadFaceApi();
+  }, []);
+
+  // Do not leave a pending retry behind (or the camera on) when the page is closed
   useEffect(() => {
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
+      releaseSharedCamera();
     };
   }, []);
 
@@ -219,6 +226,7 @@ export default function AttendanceKiosk() {
     setNotice(null);
     setNeedKey(false);
     setBusy(false);
+    releaseSharedCamera(); // the face scanner opens a fresh camera
     try {
       await resetFingerprintReader();
     } catch {

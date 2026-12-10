@@ -34,16 +34,25 @@ class FaceMatcher
     public function identify(array $probe, iterable $users): ?array
     {
         $best = null;
+        // Work with squared distances and stop adding up a descriptor as soon as it is already
+        // farther than the best one so far: same result, far fewer calculations.
+        $bestSquared = INF;
 
         foreach ($users as $user) {
             foreach (($user->face_descriptor['descriptors'] ?? []) as $stored) {
                 if (count($stored) !== 128) {
                     continue;
                 }
-                $distance = $this->distance($probe, $stored);
-                if ($best === null || $distance < $best['distance']) {
-                    $best = ['user' => $user, 'distance' => $distance];
+                $sum = 0.0;
+                foreach ($probe as $i => $value) {
+                    $diff = (float) $value - (float) ($stored[$i] ?? 0);
+                    $sum += $diff * $diff;
+                    if ($sum >= $bestSquared) {
+                        continue 2; // cannot beat the best match
+                    }
                 }
+                $bestSquared = $sum;
+                $best = ['user' => $user, 'distance' => sqrt($sum)];
             }
         }
 
