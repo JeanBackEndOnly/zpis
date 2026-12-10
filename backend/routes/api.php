@@ -72,6 +72,11 @@ use Illuminate\Support\Facades\Route;
 Route::post('/login', [AuthenticationController::class, 'login'])
     ->middleware('throttle:login');
 
+// Real time for the clock on the kiosk screen (public, read-only, no kiosk key needed)
+Route::get('attendance/time', [AttendanceKioskController::class, 'time'])
+    ->middleware('throttle:120,1')
+    ->name('attendance.time');
+
 // Attendance kiosk (public page): scan a fingerprint or a face to time in / time out
 Route::middleware(['kiosk', 'throttle:attendance'])
     ->prefix('attendance')

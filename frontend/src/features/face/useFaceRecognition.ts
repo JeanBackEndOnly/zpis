@@ -17,6 +17,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const MODELS_URL: string = import.meta.env.VITE_FACE_MODELS_URL ?? '/models';
 
+// Used only when the local /models folder cannot be read (for example the folder is missing).
+// Same model files, served from a public CDN.
+const FALLBACK_MODELS_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
+
 type FaceApi = typeof import('@vladmandic/face-api');
 
 export type FaceStatus =
@@ -46,11 +50,7 @@ function loadFaceApi(): Promise<FaceApi> {
       }
       await tf.ready();
       tf.enableProdMode();
-      await Promise.all([
-        faceapi.nets.tinyFaceDetector.loadFromUri(MODELS_URL),
-        faceapi.nets.faceLandmark68Net.loadFromUri(MODELS_URL),
-        faceapi.nets.faceRecognitionNet.loadFromUri(MODELS_URL),
-      ]);
+      await loadModels(faceapi);
       await warmUp(faceapi);
       return faceapi;
     })().catch((err) => {
@@ -59,6 +59,38 @@ function loadFaceApi(): Promise<FaceApi> {
     });
   }
   return facePromise;
+}
+
+/** Load the three models from one folder (or web address). */
+function loadModelsFrom(faceapi: FaceApi, url: string): Promise<unknown> {
+  return Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri(url),
+    faceapi.nets.faceLandmark68Net.loadFromUri(url),
+    faceapi.nets.faceRecognitionNet.loadFromUri(url),
+  ]);
+}
+
+/** Local folder first (fast, works offline); if that fails, try the CDN before giving up. */
+async function loadModels(faceapi: FaceApi): Promise<void> {
+  try {
+    await loadModelsFrom(faceapi, MODELS_URL);
+  } catch (localError) {
+    console.warn(`Face models could not be loaded from "${MODELS_URL}". Trying the CDN instead.`, localError);
+    try {
+      await loadModelsFrom(faceapi, FALLBACK_MODELS_URL);
+    } catch (cdnError) {
+      console.error('Face models could not be loaded from the CDN either.', cdnError);
+      throw new FaceModelsError();
+    }
+  }
+}
+
+/** The face models (not the camera) could not be loaded. */
+class FaceModelsError extends Error {
+  constructor() {
+    super('Face models could not be loaded');
+    this.name = 'FaceModelsError';
+  }
 }
 
 /**
@@ -113,14 +145,23 @@ function releaseSharedCameraSoon() {
 }
 
 async function openCamera(keepAlive: boolean): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('No camera API', 'SecurityError');
   if (keepAlive) {
     cancelCameraRelease();
     if (sharedStream?.getVideoTracks().some((track) => track.readyState === 'live')) return sharedStream;
   }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-    audio: false,
-  });
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false,
+    });
+  } catch (err) {
+    // Some webcams reject the constraints above: try again with the plain default camera
+    const name = err instanceof DOMException ? err.name : '';
+    if (name !== 'OverconstrainedError' && name !== 'NotFoundError') throw err;
+    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+  }
   if (keepAlive) sharedStream = stream;
   return stream;
 }
@@ -155,11 +196,18 @@ const nextTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function cameraErrorMessage(err: unknown): string {
   const name = err instanceof DOMException ? err.name : '';
-  if (name === 'NotAllowedError') return 'Camera permission was denied. Allow camera access in the browser and try again.';
-  if (name === 'NotFoundError') return 'No camera was found on this computer.';
-  if (name === 'NotReadableError') return 'The camera is being used by another app.';
+  if (err instanceof FaceModelsError) {
+    return 'The face recognition files could not be loaded. Make sure the folder frontend/public/models exists, or check the internet connection, then press Retry.';
+  }
   if (!navigator.mediaDevices) return 'The camera needs a secure page (https or localhost).';
-  return 'The camera or the face models could not be started. Check your internet connection and try again.';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Camera permission was denied. Click the camera icon in the address bar, allow access, then press Retry.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this computer.';
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'The camera is being used by another app or tab. Close it and press Retry.';
+  }
+  return 'The camera could not be started. Please press Retry.';
 }
 
 /**
@@ -197,7 +245,8 @@ export function useFaceRecognition({ keepCameraAlive = false }: { keepCameraAliv
           },
           () => undefined,
         );
-        throw err;
+        // Anything that fails while loading the library or models is a "models" problem, not a camera problem
+        throw err instanceof FaceModelsError ? err : new FaceModelsError();
       }
       const stream = await cameraPromise;
       streamRef.current = stream;

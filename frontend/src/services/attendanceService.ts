@@ -1,5 +1,5 @@
 import axios, { isAxiosError } from 'axios';
-import type { AttendanceRequest, AttendanceScanResult } from '../types/attendance';
+import type { AttendanceRequest, AttendanceScanResult, ServerTime } from '../types/attendance';
 import type { ApiResponse } from '../types/api';
 
 // The kiosk page is public, so it uses its own client: no login token is sent,
@@ -42,6 +42,9 @@ export function isKioskKeyRequired(error: unknown): boolean {
 type ScanResponse = ApiResponse<AttendanceScanResult>;
 
 export const attendanceService = {
+  // The real time from the server (not the clock of this computer)
+  getTime: async (): Promise<ServerTime> => (await kioskApi.get<ApiResponse<ServerTime>>('/attendance/time')).data.data,
+
   // base64 PNG scan of one finger, for a check-in or a check-out
   scanFingerprint: async (probe: string, action: AttendanceRequest) =>
     (await kioskApi.post<ScanResponse>('/attendance/scan/fingerprint', { probe, action })).data,

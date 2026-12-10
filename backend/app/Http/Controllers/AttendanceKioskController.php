@@ -8,6 +8,7 @@ use App\Models\EmployeeSchedule;
 use App\Models\ScheduleBatch;
 use App\Models\ScheduleTemplate;
 use App\Models\User;
+use App\Services\Attendance\TrustedClock;
 use App\Services\Biometrics\FaceMatcher;
 use App\Services\Biometrics\FingerprintMatcher;
 use Carbon\Carbon;
@@ -38,13 +39,35 @@ use Illuminate\Support\Facades\Log;
  * A scan sooner than the minimum wait (config attendance.timeout_after_minutes, 1 minute by default) after
  * the last punch is ignored, so nobody can be double counted.
  * Without "action" the next free punch is saved, whatever it is.
- * The time always comes from the server clock, never from the browser.
+ * The time never comes from the browser, and never straight from the computer clock either: it comes from
+ * TrustedClock, which follows the real time (an outside time source plus a timer that ignores clock changes).
+ * Changing the date or time of the kiosk computer or of the server therefore does not change a punch.
  *
  * Error messages stay generic because this endpoint is public; details go to the log.
  */
 class AttendanceKioskController extends Controller
 {
     private const NAME_COLUMNS = ['id', 'first_name', 'middle_name', 'last_name', 'suffix'];
+
+    /**
+     * The real time, for the clock shown on the kiosk screen. Public and read-only.
+     * The kiosk page shows this instead of the clock of the browser, so changing the time of the
+     * kiosk computer does not change what is on the screen either.
+     */
+    public function time(): JsonResponse
+    {
+        $now = TrustedClock::now();
+
+        return response()->json([
+            'status' => 1,
+            'data' => [
+                'timestamp_ms' => $now->getTimestampMs(),
+                'iso' => $now->toIso8601String(),
+                'timezone' => (string) config('app.timezone', 'UTC'),
+                'verified' => TrustedClock::status()['verified'],
+            ],
+        ]);
+    }
 
     /** Body: { "descriptor": [128 numbers] } */
     public function scanFace(Request $request, FaceMatcher $matcher): JsonResponse
@@ -175,8 +198,20 @@ class AttendanceKioskController extends Controller
             ], 422);
         }
 
-        $now = now();
+        // The real time (TrustedClock), not the computer clock: changing the PC time must not change a punch
+        $now = TrustedClock::now();
         $today = $now->toDateString();
+
+        if (TrustedClock::clockLooksChanged()) {
+            Log::warning('Attendance kiosk: the computer clock was changed. The real time was used for this punch.', [
+                'user_id' => $user->id,
+                'employee_id' => $employee->id,
+                'method' => $method,
+                'real_time' => $now->toIso8601String(),
+                'computer_clock_ahead_seconds' => TrustedClock::status()['drift_seconds'],
+            ]);
+        }
+
         $graceMinutes = (int) config('attendance.late_grace_minutes', 0);
         $waitMinutes = max(0, (int) config('attendance.timeout_after_minutes', 1));
 
@@ -230,14 +265,17 @@ class AttendanceKioskController extends Controller
                         }
                     }
 
-                    $row = Attendance::create([
+                    $row = (new Attendance)->forceFill([
                         'employee_id' => $employee->id,
                         'date' => $today,
                         'time_in' => $now->format('H:i:s'),
                         'time_in_method' => $method,
                         'attendance_status' => $lateMinutes > 0 ? 'late' : 'present',
                         'late_minutes' => $lateMinutes,
+                        'created_at' => $now,
+                        'updated_at' => $now,
                     ]);
+                    $row->save();
 
                     return 'time_in';
                 }
@@ -268,10 +306,11 @@ class AttendanceKioskController extends Controller
 
                 // Break: Time out (break) and Time in (after break)
                 if ($next === 'time_out_am' || $next === 'time_in_pm') {
-                    $row->update([
+                    $row->forceFill([
                         $next => $time,
                         $next . '_method' => $method,
-                    ]);
+                        'updated_at' => $now,
+                    ])->save();
 
                     return $next;
                 }
@@ -295,12 +334,13 @@ class AttendanceKioskController extends Controller
                     }
                 }
 
-                $row->update([
+                $row->forceFill([
                     'time_out' => $time,
                     'time_out_method' => $method,
                     'attendance_status' => $status,
                     'undertime_minutes' => $undertimeMinutes,
-                ]);
+                    'updated_at' => $now,
+                ])->save();
 
                 return 'time_out';
             });

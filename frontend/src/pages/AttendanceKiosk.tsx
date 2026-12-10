@@ -70,13 +70,64 @@ function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice 
   }
 }
 
-function useClock() {
-  const [now, setNow] = useState(() => new Date());
+// How often the kiosk asks the server for the real time again
+const TIME_SYNC_MS = 60000;
+
+interface KioskClock {
+  /** The real time, or null until the server has answered the first time. */
+  now: Date | null;
+  /** Timezone of the hospital (from the server), so the screen does not depend on the PC's timezone. */
+  timeZone: string | undefined;
+}
+
+/**
+ * The clock of the kiosk. It shows the REAL time that the server gives (the server checks it against an outside
+ * time source), NOT the clock of this computer. Between two answers it counts with performance.now(), a timer that
+ * does not change when somebody edits the date or time of Windows, so changing the PC clock changes nothing here.
+ */
+function useClock(): KioskClock {
+  // The server's time and the value of performance.now() at the moment we received it
+  const base = useRef<{ serverMs: number; perfMs: number; timeZone: string } | null>(null);
+  const [clock, setClock] = useState<KioskClock>({ now: null, timeZone: undefined });
+
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+
+    async function sync() {
+      const sentAt = performance.now();
+      try {
+        const time = await attendanceService.getTime();
+        const receivedAt = performance.now();
+        if (cancelled) return;
+        // Half of the round trip took place after the server read its clock
+        base.current = {
+          serverMs: time.timestamp_ms + (receivedAt - sentAt) / 2,
+          perfMs: receivedAt,
+          timeZone: time.timezone,
+        };
+      } catch {
+        // Server not reachable: keep counting from the last answer (scans cannot be saved without the server anyway)
+      }
+    }
+
+    function tick() {
+      const b = base.current;
+      if (!b) return;
+      setClock({ now: new Date(b.serverMs + (performance.now() - b.perfMs)), timeZone: b.timeZone });
+    }
+
+    void sync().then(tick);
+    const ticker = setInterval(tick, 1000);
+    const syncer = setInterval(() => void sync(), TIME_SYNC_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(ticker);
+      clearInterval(syncer);
+    };
   }, []);
-  return now;
+
+  return clock;
 }
 
 // The four punches of a shift, in the order they are recorded
@@ -177,9 +228,10 @@ const modeButtons: {
  * - Results and the access-key prompt appear on top of the scan area, so the layout never grows.
  * - Sizes scale with the screen height (vh) so nothing looks zoomed in or overflows.
  * - The Refresh button reconnects the fingerprint reader and restarts the camera.
+ * - The clock shows the real time from the server, not the clock of this computer.
  */
 export default function AttendanceKiosk() {
-  const now = useClock();
+  const { now, timeZone } = useClock();
   const [mode, setMode] = useState<AttendanceRequest | null>(null);
   const [tab, setTab] = useState<TabId>('fingerprint');
   const [busy, setBusy] = useState(false);
@@ -279,13 +331,19 @@ export default function AttendanceKiosk() {
     setScannerKey((k) => k + 1);
   }
 
-  // Split the time so the big digits, AM/PM and seconds can sit side by side without wrapping
-  const timeParts = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }).formatToParts(now);
+  // Split the time so the big digits, AM/PM and seconds can sit side by side without wrapping.
+  // Until the server has told us the real time, show dashes instead of the (changeable) computer clock.
+  const timeParts = now
+    ? new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone }).formatToParts(now)
+    : [];
   const part = (type: string) => timeParts.find((p) => p.type === type)?.value ?? '';
-  const timeText = `${part('hour')}:${part('minute')}`;
+  const timeText = now ? `${part('hour')}:${part('minute')}` : '--:--';
   const periodText = part('dayPeriod'); // "AM" / "PM" (empty for 24-hour locales)
-  const secondsText = String(now.getSeconds()).padStart(2, '0');
-  const dateText = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const secondsText = now ? part('second') : '--';
+  const dateText = now
+    ? now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone })
+    : '';
+  const yearText = now ? new Intl.DateTimeFormat([], { year: 'numeric', timeZone }).format(now) : '';
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-gray-100 lg:flex-row">
@@ -318,7 +376,7 @@ export default function AttendanceKiosk() {
         </div>
 
         <p className="absolute bottom-3 hidden text-xs text-red-200 lg:block">
-          &copy; {now.getFullYear()} {HOSPITAL_NAME}
+          &copy; {yearText} {HOSPITAL_NAME}
         </p>
       </aside>
 

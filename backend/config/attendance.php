@@ -108,4 +108,32 @@ return [
     */
     'break_deduct_after_minutes' => (int) env('ATTENDANCE_BREAK_DEDUCT_AFTER_MINUTES', 300),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Trusted time (protects against changing the computer clock)
+    |--------------------------------------------------------------------------
+    | Attendance is stamped with the real time, not with the clock of the computer that runs the
+    | server, so setting the Windows / Linux time back does not make anybody "on time".
+    | See App\Services\Attendance\TrustedClock for how it works.
+    |
+    |     ATTENDANCE_TRUSTED_TIME=true
+    |     ATTENDANCE_CLOCK_TOLERANCE_SECONDS=120
+    |     ATTENDANCE_TIME_SOURCES=https://www.google.com,https://www.cloudflare.com
+    |
+    | The sources only need to answer with a "Date" header. The default list ends with two plain-http
+    | addresses (made for connectivity checks) so it still works on a computer that has no SSL certificate
+    | bundle installed (a common problem with XAMPP on Windows).
+    */
+    'trusted_time' => (bool) env('ATTENDANCE_TRUSTED_TIME', true),
+
+    'clock_tolerance_seconds' => (int) env('ATTENDANCE_CLOCK_TOLERANCE_SECONDS', 120),
+
+    'time_sources' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env(
+            'ATTENDANCE_TIME_SOURCES',
+            'https://www.google.com,https://www.cloudflare.com,http://connectivitycheck.gstatic.com/generate_204,http://www.msftconnecttest.com/connecttest.txt'
+        ))
+    ))),
+
 ];
