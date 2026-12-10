@@ -172,7 +172,7 @@ class HolidayCalendar
 
         $source = Holiday::query()->inYear($fromYear)->orderBy('holiday_date')->get();
 
-        DB::transaction(function () use ($request, $source, $toYear, &$created, &$skipped) {
+        DB::transaction(function () use ($request, $source, $fromYear, $toYear, &$created, &$skipped) {
             foreach ($source as $holiday) {
                 $month = (int) $holiday->holiday_date->format('n');
                 $day   = (int) $holiday->holiday_date->format('j');
