@@ -13,6 +13,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   so the first scan does not pay the one-time GPU start-up cost.
  * - The camera is opened at the same time as the models are loading, and on the kiosk it is
  *   kept open between scans instead of being restarted for every person.
+ * - The kiosk does NOT ask for a blink any more (VITE_FACE_LIVENESS defaults to off): the first clear
+ *   face close to the camera is read and sent straight away. It also uses a smaller detector size
+ *   (224) than enrollment (320), which makes each look at the camera roughly twice as fast.
  */
 
 const MODELS_URL: string = import.meta.env.VITE_FACE_MODELS_URL ?? '/models';
@@ -22,6 +25,15 @@ const MODELS_URL: string = import.meta.env.VITE_FACE_MODELS_URL ?? '/models';
 const FALLBACK_MODELS_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
 
 type FaceApi = typeof import('@vladmandic/face-api');
+
+// Detector size: bigger = more accurate but slower. The kiosk uses the fast size, enrollment the careful one.
+const KIOSK_INPUT_SIZE = 224;
+const ENROLL_INPUT_SIZE = 320;
+// Kiosk only: the face must fill at least this part of the picture's width (the person is standing at the kiosk).
+// Raise it if people walking past get scanned; lower it if people have to stand too close.
+const KIOSK_MIN_FACE_RATIO = 0.18;
+// Kiosk only: ignore blurry / unsure detections
+const KIOSK_MIN_SCORE = 0.6;
 
 export type FaceStatus =
   | 'idle' // camera off
@@ -103,8 +115,9 @@ async function warmUp(faceapi: FaceApi): Promise<void> {
     canvas.width = 320;
     canvas.height = 320;
     canvas.getContext('2d')?.fillRect(0, 0, 320, 320);
-    await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 })).withFaceLandmarks();
-    await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 })).withFaceLandmarks();
+    for (const inputSize of [160, KIOSK_INPUT_SIZE, ENROLL_INPUT_SIZE]) {
+      await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize })).withFaceLandmarks();
+    }
     const aligned = document.createElement('canvas');
     aligned.width = 150;
     aligned.height = 150;
@@ -167,10 +180,10 @@ async function openCamera(keepAlive: boolean): Promise<MediaStream> {
 }
 
 /**
- * Blink liveness. Set VITE_FACE_LIVENESS=off in frontend/.env to skip the blink check
- * (any other value, or leaving it out, keeps the blink check ON).
+ * Blink liveness is OFF by default now: the face is recognised and the attendance is saved right away.
+ * To ask for a blink again, set VITE_FACE_LIVENESS=on in frontend/.env (then restart npm run dev / rebuild).
  */
-export const LIVENESS_REQUIRED: boolean = String(import.meta.env.VITE_FACE_LIVENESS ?? 'on').toLowerCase() !== 'off';
+export const LIVENESS_REQUIRED: boolean = String(import.meta.env.VITE_FACE_LIVENESS ?? 'off').toLowerCase() === 'on';
 
 /*
  * Blink detection (eye aspect ratio, "EAR").
@@ -186,6 +199,14 @@ const WARMUP_FRAMES = 3; // frames with open eyes needed to learn the baseline
 const LOST_FRAMES_RESET = 12; // forget everything after the face was gone this many frames in a row
 
 type Point = { x: number; y: number };
+
+type CaptureOptions = { inputSize?: number; minFaceRatio?: number; minScore?: number };
+
+const KIOSK_CAPTURE: CaptureOptions = {
+  inputSize: KIOSK_INPUT_SIZE,
+  minFaceRatio: KIOSK_MIN_FACE_RATIO,
+  minScore: KIOSK_MIN_SCORE,
+};
 
 function eyeAspectRatio(eye: Point[]): number {
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -270,23 +291,29 @@ export function useFaceRecognition({ keepCameraAlive = false }: { keepCameraAliv
     }
   }, [keepCameraAlive]);
 
-  /** Look at the camera now and return the face as 128 numbers, or null if no face was found. */
-  const captureDescriptor = useCallback(async (): Promise<number[] | null> => {
+  /**
+   * Look at the camera now and return the face as 128 numbers, or null if no (clear) face was found.
+   * Without options this is the careful capture used for enrollment and the admin test button.
+   */
+  const captureDescriptor = useCallback(async (options: CaptureOptions = {}): Promise<number[] | null> => {
+    const { inputSize = ENROLL_INPUT_SIZE, minFaceRatio = 0, minScore = 0.5 } = options;
     const video = videoRef.current;
     if (!video || video.readyState < 2) return null;
     const faceapi = await loadFaceApi();
     const result = await faceapi
-      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: 0.5 }))
       .withFaceLandmarks()
       .withFaceDescriptor();
     if (!result) return null;
+    if (result.detection.score < minScore) return null;
+    if (result.detection.relativeBox.width < minFaceRatio) return null; // too far away to read reliably
     return Array.from(result.descriptor, (value) => Number(value.toFixed(6)));
   }, []);
 
   /**
    * Liveness check for the kiosk: wait for the person to blink once, then return the face as 128 numbers.
    * A photo held up to the camera never blinks, so it times out and returns null.
-   * If VITE_FACE_LIVENESS=off, no blink is needed and the face is captured right away.
+   * By default (VITE_FACE_LIVENESS off) no blink is needed: the first clear face close to the camera is captured right away.
    * (This runs in the browser, so it protects against a photo shown to the kiosk camera.
    * Protection against someone calling the API directly is the kiosk key and the IP allow-list on the server.)
    */
@@ -294,7 +321,7 @@ export function useFaceRecognition({ keepCameraAlive = false }: { keepCameraAliv
     async (timeoutMs = 10000): Promise<number[] | null> => {
       const video = videoRef.current;
       if (!video || video.readyState < 2) return null;
-      if (!LIVENESS_REQUIRED) return await captureDescriptor();
+      if (!LIVENESS_REQUIRED) return await captureDescriptor(KIOSK_CAPTURE);
 
       const faceapi = await loadFaceApi();
       // A smaller input makes each check faster, so a quick blink is not missed
@@ -336,7 +363,7 @@ export function useFaceRecognition({ keepCameraAlive = false }: { keepCameraAliv
               } else if (closed && ear >= baseline * REOPEN_RATIO) {
                 // eyes closed, then open again = one blink. Read the face (try a few times if a frame fails).
                 for (let i = 0; i < 3; i += 1) {
-                  const descriptor = await captureDescriptor();
+                  const descriptor = await captureDescriptor(KIOSK_CAPTURE);
                   if (descriptor) return descriptor;
                 }
                 closed = false;

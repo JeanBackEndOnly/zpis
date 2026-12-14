@@ -45,8 +45,10 @@ const statusStyles: Record<AttendanceStatus, string> = {
 
 // How long a result stays on screen before the kiosk is ready for the next person
 const NOTICE_MS = 10000;
+// A "no match" / error message stays this long
+const ERROR_NOTICE_MS = 2500;
 // After a failed scan, wait a moment before the scanner is ready again
-const RETRY_MS = 1500;
+const RETRY_MS = 600;
 
 function toNotice({ message, data }: ApiResponse<AttendanceScanResult>): Notice {
   if (!data.matched || !data.employee) {
@@ -246,7 +248,8 @@ export default function AttendanceKiosk() {
   // Clear the result after a while
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    // A failed scan clears quickly so the next try is not held up; a recorded punch stays long enough to read
+    const timer = setTimeout(() => setNotice(null), notice.tone === 'error' ? ERROR_NOTICE_MS : NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
 
